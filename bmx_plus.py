@@ -57,15 +57,13 @@ class BMXPlusIndex:
     (+0.10% avg Recall@100) at 3.4–30× throughput on BEIR benchmarks.
 
     Self-tuning — all parameters derived from corpus statistics:
-      γₜ = IDF(t) / IDF_max  — term-adaptive entropy weight
+      γₜ = β × IDF(t) / IDF_max  — β = 1 below 150 average terms
       k₁ = 1.5, b = 0.75    — standard BM25 TF parameters
 
     Optional overrides:
-      alpha_override: Force α value (None = auto)
-      beta_override:  Force β value (None = auto)
+      beta_override:  Force β for long-document corpora (None = auto)
     """
 
-    alpha_override: float | None = None
     beta_override: float | None = None
     normalize_scores: bool = False
 
@@ -90,7 +88,6 @@ class BMXPlusIndex:
     _dirty_terms: set[str] = field(default_factory=set)
 
     # ── Self-tuning parameters ──
-    _alpha: float = 1.0
     _beta: float = 0.01
     _idf_max: float = 1.0
 
@@ -119,13 +116,6 @@ class BMXPlusIndex:
 
     def _compute_parameters(self):
         N = self._total_docs
-        avgdl = self._avg_doc_length
-
-        self._alpha = (
-            self.alpha_override
-            if self.alpha_override is not None
-            else max(0.5, min(1.5, avgdl / 100.0))
-        )
         self._beta = (
             self.beta_override
             if self.beta_override is not None
@@ -280,8 +270,8 @@ class BMXPlusIndex:
         self._is_built = True
 
         logger.debug(
-            "BMX+ index built: %d docs, %d terms, a=%.3f b=%.4f idf_max=%.4f",
-            N, len(self._posting_lists), self._alpha, self._beta, self._idf_max,
+            "BMX+ index built: %d docs, %d terms, beta=%.4f idf_max=%.4f",
+            N, len(self._posting_lists), self._beta, self._idf_max,
         )
 
     # ════════════════════════════════════════════════════════════════════
@@ -312,6 +302,7 @@ class BMXPlusIndex:
         b = 0.75
         idf_max = self._idf_max
         avgdl = self._avg_doc_length
+        beta = self._beta if avgdl >= 150 else 1.0
         inv_idf_max = 1.0 / idf_max if idf_max > 0.0 else 1.0
         doc_lengths = self._doc_lengths
         posting_lists = self._posting_lists
@@ -322,11 +313,9 @@ class BMXPlusIndex:
 
         # Per-query informativeness weights
         info_weights: dict[str, float] = {}
-        info_total = 0.0
         for t in unique_query:
             v = term_info.get(t, 0.0)
             info_weights[t] = v
-            info_total += v
 
         # ── TAAT accumulation ──
         scores: dict[str, float] = defaultdict(float)
@@ -341,9 +330,8 @@ class BMXPlusIndex:
             idf = idf_cache.get(term, 0.0)
             info_qi = info_weights.get(term, 0.0)
 
-            # Term-adaptive γₜ: rare terms get full entropy weight,
-            # common terms get none — corpus-size independent
-            gamma_t = idf * inv_idf_max
+            # Term-adaptive γₜ with corpus-size damping for long-document corpora.
+            gamma_t = beta * idf * inv_idf_max
             info_x_q = gamma_t * info_qi * q_tf
 
             if idf <= 0.0:
@@ -476,7 +464,6 @@ class BMXPlusIndex:
             "total_docs": self._total_docs,
             "vocabulary_size": self.vocabulary_size,
             "avg_doc_length": round(self._avg_doc_length, 2),
-            "alpha": round(self._alpha, 4),
             "beta": round(self._beta, 4),
             "idf_max": round(self._idf_max, 4),
         }
