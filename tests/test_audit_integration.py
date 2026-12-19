@@ -80,7 +80,7 @@ class TestAuditIntegration:
         log_file = Path(temp_log_dir) / "audit.jsonl"
         assert log_file.exists()
 
-        with open(log_file, "r") as f:
+        with open(log_file, "r", encoding="utf-8") as f:
             entry = json.loads(f.readline())
 
         assert entry["event_type"] == "tool_call"
@@ -121,7 +121,7 @@ class TestAuditIntegration:
 
         # Verify audit log entry
         log_file = Path(temp_log_dir) / "audit.jsonl"
-        with open(log_file, "r") as f:
+        with open(log_file, "r", encoding="utf-8") as f:
             entry = json.loads(f.readline())
 
         assert entry["event_type"] == "tool_call"
@@ -148,7 +148,7 @@ class TestAuditIntegration:
 
         # Verify audit log entry
         log_file = Path(temp_log_dir) / "audit.jsonl"
-        with open(log_file, "r") as f:
+        with open(log_file, "r", encoding="utf-8") as f:
             entry = json.loads(f.readline())
 
         assert entry["event_type"] == "tool_call"

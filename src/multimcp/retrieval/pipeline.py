@@ -6,7 +6,7 @@ import json
 import re
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Any, Optional, cast
 
 from mcp import types
 
@@ -161,6 +161,7 @@ class RetrievalPipeline:
         self.logger = logger
         self.config = config
         self.tool_registry = tool_registry  # Reference, not copy
+        self._keyword_retriever: Optional[Any] = None
         self.ranker = ranker
         self.assembler = assembler
         self._telemetry_scanner = telemetry_scanner
@@ -547,8 +548,9 @@ class RetrievalPipeline:
 
         # Step 6: Pin catalog_version to current snapshot
         current_version = ""
-        if hasattr(self.retriever, "get_snapshot_version"):
-            current_version = self.retriever.get_snapshot_version()
+        get_snapshot_version = getattr(self.retriever, "get_snapshot_version", None)
+        if callable(get_snapshot_version):
+            current_version = cast(str, get_snapshot_version())
         self._turn_snapshot_version[session_id] = current_version
         state.catalog_version = current_version
 
@@ -625,7 +627,7 @@ class RetrievalPipeline:
                 scored_tools = _weighted_rrf(env_ranked, conv_ranked, fusion_alpha)
                 fallback_tier = 1
             except Exception as e:
-                self.logger.warning("Tier 1 scoring failed: %s", e, exc_info=True)
+                self.logger.warning("Tier 1 scoring failed: %s", e, exc_info=True)  # pyre-ignore[16]
                 scored_tools = None
         # Tier 2: BMXF env-only
         if scored_tools is None and self._index_available() and env_query:
@@ -689,7 +691,7 @@ class RetrievalPipeline:
                 if tool_key not in promote_candidates:
                     promote_candidates.append(tool_key)
 
-        newly_promoted = self.session_manager.promote(session_id, promote_candidates)
+        self.session_manager.promote(session_id, promote_candidates)
 
         # Step 9: Demote evaluation at turn boundary
         # Update active set after promotion
@@ -785,11 +787,12 @@ class RetrievalPipeline:
             ):
                 routing_schema = build_routing_tool_schema(demoted_ids)
 
-            if self.ranker is not None and self.assembler is not None:
+            assembler = self.assembler
+            if self.ranker is not None and assembler is not None:
                 # Build ScoredTool list from active set for ranker/assembler
                 active_scored = [s for s in scored_tools if s.tool_key in active_tools_set]
                 ranked = self.ranker.rank(active_scored)
-                result = self.assembler.assemble(
+                result = assembler.assemble(
                     ranked, self.config, routing_tool_schema=routing_schema
                 )
             else:

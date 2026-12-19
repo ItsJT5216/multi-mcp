@@ -122,7 +122,7 @@ async def test_supervision_cleans_up_dead_client():
 
     assert "github" not in mgr.clients
     assert "github" not in mgr.server_stacks
-    mock_stack.aclose.assert_not_called()
+    mock_stack.aclose.assert_not_called()  # pylint: disable=no-member
     mgr._on_server_disconnected.assert_called_once_with("github")
 
 

@@ -1,7 +1,6 @@
 from typing import TYPE_CHECKING, Any, Optional
 import asyncio
 import hashlib
-import json
 import uuid
 from datetime import timedelta
 from mcp import server, types
@@ -17,6 +16,7 @@ from dataclasses import dataclass
 
 if TYPE_CHECKING:
     from src.multimcp.retrieval.pipeline import RetrievalPipeline
+    from src.multimcp.yaml_config import MultiMCPConfig
 
 
 def _hash_tool_list(tools: list) -> str:
@@ -80,9 +80,11 @@ class MCPProxyServer(server.Server):
         self._register_lock = asyncio.Lock()  # Lock for concurrent register/unregister
         self._register_request_handlers()
         self.logger = get_logger("multi_mcp.ProxyServer")
-        self.client_manager: Optional[MCPClientManager] = client_manager
+        self.client_manager: MCPClientManager = client_manager
         # Initialize audit logger
         self.audit_logger = AuditLogger()
+        # Optional YAML config reference used by toggle_tool schema reconstruction
+        self._yaml_config_ref: Optional["MultiMCPConfig"] = None
         # Store active server session for sending notifications
         self._server_session: Optional[ServerSession] = None
         # Stable per-session UUIDs keyed by object id of ServerSession (CF-1)
@@ -338,7 +340,7 @@ class MCPProxyServer(server.Server):
                     return {"status": "noop", "reason": f"tool '{key}' already visible"}
 
                 # Remove from deny list so reconnects keep it enabled
-                filters = self.client_manager.tool_filters.get(server_name, {})
+                filters = self.client_manager.tool_filters.get(server_name) or {}
                 deny = filters.get("deny", [])
                 if tool_name in deny:
                     deny.remove(tool_name)
@@ -364,8 +366,9 @@ class MCPProxyServer(server.Server):
 
                 # Look up in any existing ToolMapping (e.g. from a recently unregistered entry)
                 # or fall back to a stub — real schema arrives on next discovery
-                if hasattr(self, "_yaml_config_ref"):
-                    srv_cfg = getattr(self._yaml_config_ref, "servers", {}).get(server_name)
+                yaml_config_ref = self._yaml_config_ref
+                if yaml_config_ref is not None:
+                    srv_cfg = getattr(yaml_config_ref, "servers", {}).get(server_name)
                     if srv_cfg:
                         entry = srv_cfg.tools.get(tool_name)
                         if entry:
@@ -426,7 +429,7 @@ class MCPProxyServer(server.Server):
         try:
             result = await self._server_session.list_roots()
             root_uris = [r.uri for r in result.roots]
-            await self.retrieval_pipeline.set_session_roots(session_id, root_uris)
+            await self.retrieval_pipeline.set_session_roots(session_id, root_uris)  # pyre-ignore[16]
             self.logger.debug(
                 "🌳 Roots acquired for session {session_id}: {root_count} root(s)",
                 session_id=session_id,
@@ -453,19 +456,19 @@ class MCPProxyServer(server.Server):
             session_id = self._get_session_id()
             # Build conversation context from session history
             conv_parts: list[str] = []
-            conv_parts.extend(self.retrieval_pipeline.get_session_tool_history(session_id))
-            conv_parts.extend(self.retrieval_pipeline.get_session_argument_keys(session_id))
-            conv_parts.extend(self.retrieval_pipeline.get_session_router_describes(session_id))
+            conv_parts.extend(self.retrieval_pipeline.get_session_tool_history(session_id))  # pyre-ignore[16]
+            conv_parts.extend(self.retrieval_pipeline.get_session_argument_keys(session_id))  # pyre-ignore[16]
+            conv_parts.extend(self.retrieval_pipeline.get_session_router_describes(session_id))  # pyre-ignore[16]
             conversation_context = " ".join(conv_parts)
-            tools = await self.retrieval_pipeline.get_tools_for_list(
+            tools = await self.retrieval_pipeline.get_tools_for_list(  # pyre-ignore[16]
                 session_id, conversation_context
             )
             # Track the current tool list hash, but do not emit tools/list_changed from here.
             new_hash = _hash_tool_list(tools)
             self._last_tool_list_hash[session_id] = new_hash
-            return types.ServerResult(tools=tools)
+            return types.ServerResult(tools=tools)  # pyre-ignore[28]
         all_tools = [mapping.tool for mapping in self.tool_to_server.values()]
-        return types.ServerResult(tools=all_tools)
+        return types.ServerResult(tools=all_tools)  # pyre-ignore[28]
 
     def get_filtered_tools(self) -> dict[str, list[str]]:
         """Return the filtered tool list grouped by server (same view as MCP tools/list).
@@ -533,7 +536,7 @@ class MCPProxyServer(server.Server):
                     _sid: Optional[str] = None
                     try:
                         _sid = self._get_session_id()
-                        await self.retrieval_pipeline.on_tool_called(
+                        await self.retrieval_pipeline.on_tool_called(  # pyre-ignore[16]
                             _sid, actual_tool_name, call_args, is_router_proxy=True
                         )
                     except Exception as exc:
@@ -549,8 +552,8 @@ class MCPProxyServer(server.Server):
             # get_session_router_describes() has real data for conversation context.
             if describe and name and self.retrieval_pipeline is not None:
                 session_id = self._get_session_id()
-                self.retrieval_pipeline.record_router_describe(session_id, name)
-            return types.ServerResult(content=content)
+                self.retrieval_pipeline.record_router_describe(session_id, name)  # pyre-ignore[16]
+            return types.ServerResult(content=content)  # pyre-ignore[28]
 
         # Check for keyword triggers and auto-enable matching servers
         message = {
@@ -592,17 +595,20 @@ class MCPProxyServer(server.Server):
                     await self._send_tools_list_changed()
                     tool_item = self.tool_to_server.get(tool_name)
                 except Exception as e:
-                    return types.ServerResult(
+                    return types.ServerResult(  # pyre-ignore[28]
                         content=[types.TextContent(type="text", text=f"Failed to connect server '{tool_item.server_name}': {e}")],
                         isError=True,
                     )
 
             if tool_item is None or tool_item.client is None:
-                return types.ServerResult(
+                return types.ServerResult(  # pyre-ignore[28]
                     content=[types.TextContent(type="text", text=f"Tool '{tool_name}' server failed to connect.")],
                     isError=True,
                 )
+            tool_client = tool_item.client
+            assert tool_client is not None
 
+            original_name = tool_name
             try:
                 self.logger.info(
                     f"✅ Calling tool '{tool_name}' on its associated server"
@@ -610,13 +616,13 @@ class MCPProxyServer(server.Server):
                 _, original_name = self._split_key(tool_name)
                 timeout_s = self._get_tool_call_timeout(tool_item.server_name)
                 if timeout_s is not None:
-                    result = await tool_item.client.call_tool(
+                    result = await tool_client.call_tool(
                         original_name,
                         arguments,
                         read_timeout_seconds=timedelta(seconds=timeout_s),
                     )
                 else:
-                    result = await tool_item.client.call_tool(
+                    result = await tool_client.call_tool(
                         original_name, arguments
                     )
 
@@ -646,7 +652,7 @@ class MCPProxyServer(server.Server):
                     except Exception as e:
                         self.logger.warning(f"⚠️ Retrieval pipeline error on tool call: {e}")
 
-                return types.ServerResult(result)
+                return types.ServerResult(result)  # pyre-ignore[20]
             except Exception as e:
                 error_msg = str(e)
                 self.logger.error(f"❌ Failed to call tool '{tool_name}': {e}")
@@ -679,7 +685,7 @@ class MCPProxyServer(server.Server):
                         self.logger.warning(f"⚠️ Auto-quarantine failed for '{tool_name}': {quarantine_err}")
 
                 # Return error to client
-                return types.ServerResult(
+                return types.ServerResult(  # pyre-ignore[28]
                     content=[
                         types.TextContent(
                             type="text", text=f"Tool '{tool_name}' failed: {error_msg}"
@@ -698,7 +704,7 @@ class MCPProxyServer(server.Server):
                 error=f"Tool '{tool_name}' not found in any server",
             )
 
-        return types.ServerResult(
+        return types.ServerResult(  # pyre-ignore[28]
             content=[
                 types.TextContent(type="text", text=f"Tool '{tool_name}' not found!")
             ],
@@ -713,44 +719,44 @@ class MCPProxyServer(server.Server):
             namespaced_prompt = mapping.prompt.model_copy()
             namespaced_prompt.name = key
             all_prompts.append(namespaced_prompt)
-        return types.ServerResult(prompts=all_prompts)
+        return types.ServerResult(prompts=all_prompts)  # pyre-ignore[28]
 
     async def _get_prompt(self, req: types.GetPromptRequest) -> types.ServerResult:
         """Fetch a specific prompt from the correct backend MCP server."""
         prompt_name = req.params.name
         mapping = self.prompt_to_server.get(prompt_name)
+        mapping_client = mapping.client if mapping else None
 
-        if mapping and mapping.client:
+        if mapping and mapping_client is not None:
             try:
                 _, original_name = self._split_key(prompt_name)
-                result = await mapping.client.get_prompt(original_name, req.params.arguments)
+                result = await mapping_client.get_prompt(original_name, req.params.arguments)
             except Exception as e:
                 self.logger.error(f"❌ Failed to get prompt '{prompt_name}': {e}")
-                raise McpError(ErrorData(code=INTERNAL_ERROR, message=f"Failed to get prompt '{prompt_name}': {e}"))
-            return types.ServerResult(result)
+                raise McpError(ErrorData(code=INTERNAL_ERROR, message=f"Failed to get prompt '{prompt_name}': {e}")) from e
+            return types.ServerResult(result)  # pyre-ignore[20]
 
         self.logger.error(f"⚠️ Prompt '{prompt_name}' not found in any server.")
         raise McpError(ErrorData(code=INVALID_PARAMS, message=f"Prompt '{prompt_name}' not found"))
 
     async def _complete(self, req: types.CompleteRequest) -> types.ServerResult:
         """Execute a prompt completion on the relevant MCP server."""
-        prompt_name = None
-        mapping = None
-        if hasattr(req.params.ref, 'name'):
-            prompt_name = req.params.ref.name
-            mapping = self.prompt_to_server.get(prompt_name)
+        prompt_name = getattr(req.params.ref, "name", None)
+        mapping = self.prompt_to_server.get(prompt_name) if prompt_name else None
+        mapping_client = mapping.client if mapping else None
 
-        if mapping and mapping.client:
+        if mapping and mapping_client is not None:
             try:
                 ref = req.params.ref
-                if hasattr(ref, 'name'):
-                    _, original_name = self._split_key(ref.name)
+                ref_name = getattr(ref, "name", None)
+                if ref_name:
+                    _, original_name = self._split_key(ref_name)
                     ref = ref.model_copy(update={"name": original_name})
-                result = await mapping.client.complete(ref, req.params.argument)
+                result = await mapping_client.complete(ref, req.params.argument)  # pyre-ignore[6]
             except Exception as e:
                 self.logger.error(f"❌ Failed to complete prompt '{prompt_name}': {e}")
-                raise McpError(ErrorData(code=INTERNAL_ERROR, message=f"Failed to complete prompt '{prompt_name}': {e}"))
-            return types.ServerResult(result)
+                raise McpError(ErrorData(code=INTERNAL_ERROR, message=f"Failed to complete prompt '{prompt_name}': {e}")) from e
+            return types.ServerResult(result)  # pyre-ignore[20]
 
         ref_desc = prompt_name or str(getattr(req.params.ref, 'uri', 'unknown'))
         self.logger.error(f"⚠️ Prompt '{ref_desc}' not found for completion.")
@@ -760,13 +766,13 @@ class MCPProxyServer(server.Server):
     async def _list_resources(self, _: Any) -> types.ServerResult:
         """Return cached resources from all remote MCP servers."""
         all_resources = []
-        for key, mapping in self.resource_to_server.items():
+        for _, mapping in self.resource_to_server.items():
             namespaced_resource = mapping.resource.model_copy()
             # Prefix name with server for disambiguation; URI stays raw for lookups
             original_name = namespaced_resource.name or str(namespaced_resource.uri)
             namespaced_resource.name = self._make_key(mapping.server_name, original_name)
             all_resources.append(namespaced_resource)
-        return types.ServerResult(resources=all_resources)
+        return types.ServerResult(resources=all_resources)  # pyre-ignore[28]
 
     async def _read_resource(
         self, req: types.ReadResourceRequest
@@ -778,11 +784,11 @@ class MCPProxyServer(server.Server):
         if mapping and mapping.client:
             try:
                 # Resource keys are raw URIs (not namespaced) — pass directly to backend
-                result = await mapping.client.read_resource(resource_uri)
+                result = await mapping.client.read_resource(resource_uri)  # pyre-ignore[6]
             except Exception as e:
                 self.logger.error(f"❌ Failed to read resource '{resource_uri}': {e}")
-                raise McpError(ErrorData(code=INTERNAL_ERROR, message=f"Failed to read resource '{resource_uri}': {e}"))
-            return types.ServerResult(result)
+                raise McpError(ErrorData(code=INTERNAL_ERROR, message=f"Failed to read resource '{resource_uri}': {e}")) from e
+            return types.ServerResult(result)  # pyre-ignore[20]
 
         self.logger.error(f"⚠️ Resource '{resource_uri}' not found in any server.")
         raise McpError(ErrorData(code=INVALID_PARAMS, message=f"Resource '{resource_uri}' not found"))
@@ -797,11 +803,11 @@ class MCPProxyServer(server.Server):
         if mapping and mapping.client:
             try:
                 # Resource keys are raw URIs (not namespaced) — pass directly to backend
-                await mapping.client.subscribe_resource(uri)
-                return types.ServerResult(types.EmptyResult())
+                await mapping.client.subscribe_resource(uri)  # pyre-ignore[6]
+                return types.ServerResult(types.EmptyResult())  # pyre-ignore[20]
             except Exception as e:
                 self.logger.error(f"❌ Failed to subscribe to resource '{uri}': {e}")
-                raise McpError(ErrorData(code=INTERNAL_ERROR, message=f"Failed to subscribe to resource '{uri}': {e}"))
+                raise McpError(ErrorData(code=INTERNAL_ERROR, message=f"Failed to subscribe to resource '{uri}': {e}")) from e
 
         self.logger.error(f"⚠️ Resource '{uri}' not found for subscription.")
         raise McpError(ErrorData(code=INVALID_PARAMS, message=f"Resource '{uri}' not found for subscription"))
@@ -816,13 +822,13 @@ class MCPProxyServer(server.Server):
         if mapping and mapping.client:
             try:
                 # Resource keys are raw URIs (not namespaced) — pass directly to backend
-                await mapping.client.unsubscribe_resource(uri)
-                return types.ServerResult(types.EmptyResult())
+                await mapping.client.unsubscribe_resource(uri)  # pyre-ignore[6]
+                return types.ServerResult(types.EmptyResult())  # pyre-ignore[20]
             except Exception as e:
                 self.logger.error(
                     f"❌ Failed to unsubscribe from resource '{uri}': {e}"
                 )
-                raise McpError(ErrorData(code=INTERNAL_ERROR, message=f"Failed to unsubscribe from resource '{uri}': {e}"))
+                raise McpError(ErrorData(code=INTERNAL_ERROR, message=f"Failed to unsubscribe from resource '{uri}': {e}")) from e
 
         self.logger.error(f"⚠️ Resource '{uri}' not found for unsubscription.")
         raise McpError(ErrorData(code=INVALID_PARAMS, message=f"Resource '{uri}' not found for unsubscription"))
@@ -932,13 +938,13 @@ class MCPProxyServer(server.Server):
     async def _on_server_disconnected(self, server_name: str) -> None:
         """Reset tool, prompt, and resource mappings for a disconnected server and notify client."""
         async with self._register_lock:
-            for key, mapping in self.tool_to_server.items():
+            for _, mapping in self.tool_to_server.items():
                 if mapping.server_name == server_name:
                     mapping.client = None
-            for key, mapping in self.prompt_to_server.items():
+            for _, mapping in self.prompt_to_server.items():
                 if mapping.server_name == server_name:
                     mapping.client = None
-            for key, mapping in self.resource_to_server.items():
+            for _, mapping in self.resource_to_server.items():
                 if mapping.server_name == server_name:
                     mapping.client = None
         await self._send_tools_list_changed()
@@ -965,7 +971,7 @@ class MCPProxyServer(server.Server):
         """Send prompts/list_changed notification if a session is active."""
         if self._server_session:
             try:
-                await self._server_session.send_prompts_list_changed()
+                await self._server_session.send_prompts_list_changed()  # pyre-ignore[16]
                 self.logger.info("📢 Sent prompts/list_changed notification")
             except Exception as e:
                 self.logger.error(
@@ -980,7 +986,7 @@ class MCPProxyServer(server.Server):
         """Send resources/list_changed notification if a session is active."""
         if self._server_session:
             try:
-                await self._server_session.send_resources_list_changed()
+                await self._server_session.send_resources_list_changed()  # pyre-ignore[16]
                 self.logger.info("📢 Sent resources/list_changed notification")
             except Exception as e:
                 self.logger.error(
@@ -991,7 +997,7 @@ class MCPProxyServer(server.Server):
                 "⚠️ No active session to send resources/list_changed notification"
             )
 
-    async def run(
+    async def run(  # pylint: disable=arguments-differ  # pyre-ignore[14]
         self,
         read_stream,
         write_stream,
@@ -1007,7 +1013,6 @@ class MCPProxyServer(server.Server):
         the session context directly to retain a reference in self._server_session.
         """
         # Import here to avoid circular dependencies
-        from mcp.server.session import ServerSession
         from contextlib import AsyncExitStack
         import anyio
 
@@ -1043,7 +1048,7 @@ class MCPProxyServer(server.Server):
             if self.retrieval_pipeline is not None and hasattr(self.retrieval_pipeline, "cleanup_session"):
                 try:
                     _teardown_session_id = self._get_session_id()
-                    self.retrieval_pipeline.cleanup_session(_teardown_session_id)
+                    self.retrieval_pipeline.cleanup_session(_teardown_session_id)  # pyre-ignore[16]
                     self._last_tool_list_hash.pop(_teardown_session_id, None)
                 except RuntimeError:
                     pass

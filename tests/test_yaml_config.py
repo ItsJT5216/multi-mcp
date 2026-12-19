@@ -66,7 +66,7 @@ def test_save_config_raises_on_write_error(tmp_path):
     path = tmp_path / "config.yaml"
 
     original_open = builtins.open
-    def _raise_on_write(file, mode="r", *args, **kwargs):
+    def _raise_on_write(file, mode="r", *args, **kwargs):  # pylint: disable=keyword-arg-before-vararg
         if "w" in str(mode):
             raise OSError("disk full")
         return original_open(file, mode, *args, **kwargs)

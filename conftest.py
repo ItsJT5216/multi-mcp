@@ -62,8 +62,6 @@ if not hasattr(MultiServerMCPClient, "connect_to_server"):
     MultiServerMCPClient.__aexit__ = _compat_aexit  # type: ignore[attr-defined]
 else:
     # In case the methods exist but raise NotImplementedError (0.1.x transition)
-    import inspect
-
     _orig_aenter = MultiServerMCPClient.__aenter__
 
     async def _safe_aenter(self):

@@ -1,9 +1,8 @@
 import asyncio
 import anyio
 import argparse
-from pathlib import Path
 from src.multimcp.multi_mcp import MultiMCP
-from src.multimcp.cli import cmd_list, cmd_status, cmd_refresh, DEFAULT_YAML
+from src.multimcp.cli import cmd_list, cmd_status, cmd_refresh
 
 
 def parse_args():

@@ -203,7 +203,7 @@ async def test_off_mode():
     result = await pipeline.get_tools_for_list("off-session")
 
     assert len(result) == n, f"Off mode must return all {n} tools; got {len(result)}"
-    logger.log_ranking_event.assert_not_called(), (
+    assert not logger.log_ranking_event.called, (
         "Off mode must not emit RankingEvent (kill switch short-circuits scoring)"
     )
 
@@ -220,7 +220,7 @@ async def test_shadow_mode():
     result = await pipeline.get_tools_for_list("shadow-session")
 
     assert len(result) == n, f"Shadow mode must return all {n} tools; got {len(result)}"
-    logger.log_ranking_event.assert_called_once(), (
+    assert logger.log_ranking_event.call_count == 1, (
         "Shadow mode must emit RankingEvent (scoring still executes)"
     )
 
@@ -395,7 +395,7 @@ async def test_default_config_backward_compat():
     assert len(result) == n, (
         f"Default config (enabled=False) must return all {n} tools; got {len(result)}"
     )
-    logger.log_ranking_event.assert_not_called(), (
+    assert not logger.log_ranking_event.called, (
         "Disabled pipeline must not emit RankingEvent"
     )
 

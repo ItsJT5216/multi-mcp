@@ -35,36 +35,55 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
+      - name: Check for R source files
+        id: r_source_check
+        run: |
+          if git ls-files | grep -qiE '\.(r|rmd|qmd|rnw|rhtml|rrst|rtex|rtxt)$'; then
+            echo "applicable=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "applicable=false" >> "$GITHUB_OUTPUT"
+            echo "not applicable: no recognized R source files"
+            echo "not applicable: no recognized R source files" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Setup R
+        if: steps.r_source_check.outputs.applicable == 'true'
         uses: r-lib/actions/setup-r@d3c5be51b12e724e68f33216ca3c148b66d5f0b6
 
-      - name: Setup lintr
-        uses: r-lib/actions/setup-r-dependencies@d3c5be51b12e724e68f33216ca3c148b66d5f0b6
-        with:
-          extra-packages: |
-            any::lintr
-            any::jsonlite
+      - name: Install lintr
+        if: steps.r_source_check.outputs.applicable == 'true'
+        env:
+          R_LIBS_USER: ${{ runner.temp }}/lintr-library
+        run: |
+          # Install into a runner-writable library so no sudo or root-owned library is needed.
+          lib <- Sys.getenv("R_LIBS_USER")
+          dir.create(lib, recursive = TRUE, showWarnings = FALSE)
+          .libPaths(c(lib, .libPaths()))
+          packages <- c("lintr", "jsonlite")
+          install.packages(packages, lib = lib)
+          installed <- vapply(packages, requireNamespace, logical(1), lib.loc = lib, quietly = TRUE)
+          if (!all(installed)) {
+            stop("Failed to install: ", paste(packages[!installed], collapse = ", "))
+          }
+        shell: Rscript {0}
 
       - name: Run lintr
-        id: lintr
+        if: steps.r_source_check.outputs.applicable == 'true'
+        env:
+          R_LIBS_USER: ${{ runner.temp }}/lintr-library
         run: |
           # Match the documented lint_dir() formats for discovery and scanning.
           source_pattern <- "(?i)[.](r|rmd|qmd|rnw|rhtml|rrst|rtex|rtxt)$"
           source_files <- list.files(".", pattern = source_pattern, recursive = TRUE, full.names = TRUE)
-          lints <- lintr::lint_dir(".", pattern = source_pattern)
           if (length(source_files) == 0L) {
-            message("not applicable: no recognized R source files")
-            cat("not applicable: no recognized R source files\n",
-                file = Sys.getenv("GITHUB_STEP_SUMMARY"), append = TRUE)
-            cat("applicable=false\n", file = Sys.getenv("GITHUB_OUTPUT"), append = TRUE)
-          } else {
-            lintr::sarif_output(lints, filename = "lintr-results.sarif")
-            cat("applicable=true\n", file = Sys.getenv("GITHUB_OUTPUT"), append = TRUE)
+            stop("R source detection said applicable=true but no source files were found")
           }
+          lints <- lintr::lint_dir(".", pattern = source_pattern)
+          lintr::sarif_output(lints, filename = "lintr-results.sarif")
         shell: Rscript {0}
 
       - name: Upload analysis results to GitHub
-        if: steps.lintr.outputs.applicable == 'true'
+        if: steps.r_source_check.outputs.applicable == 'true'
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: lintr-results.sarif

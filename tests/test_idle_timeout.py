@@ -27,7 +27,7 @@ async def test_idle_servers_are_disconnected():
 
     assert "tavily" not in manager.clients
     assert "tavily" not in manager.server_stacks
-    mock_stack.aclose.assert_awaited_once()
+    mock_stack.aclose.assert_awaited_once()  # pylint: disable=no-member
 
 @pytest.mark.asyncio
 async def test_always_on_servers_not_disconnected():

@@ -66,7 +66,7 @@ class TestAuditLogger:
         logger.complete()
 
         log_file = Path(temp_log_dir) / "audit.jsonl"
-        with open(log_file, "r") as f:
+        with open(log_file, "r", encoding="utf-8") as f:
             line = f.readline()
             entry = json.loads(line)
 
@@ -89,7 +89,7 @@ class TestAuditLogger:
         logger.complete()
 
         log_file = Path(temp_log_dir) / "audit.jsonl"
-        with open(log_file, "r") as f:
+        with open(log_file, "r", encoding="utf-8") as f:
             line = f.readline()
             entry = json.loads(line)
 
@@ -106,7 +106,7 @@ class TestAuditLogger:
         logger.complete()
 
         log_file = Path(temp_log_dir) / "audit.jsonl"
-        with open(log_file, "r") as f:
+        with open(log_file, "r", encoding="utf-8") as f:
             lines = f.readlines()
 
         assert len(lines) == 3
@@ -143,7 +143,7 @@ class TestAuditLogger:
         logger.complete()
 
         log_file = Path(temp_log_dir) / "audit.jsonl"
-        with open(log_file, "r") as f:
+        with open(log_file, "r", encoding="utf-8") as f:
             entry = json.loads(f.readline())
 
         # Should parse as ISO format

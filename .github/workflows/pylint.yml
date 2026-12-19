@@ -1,6 +1,11 @@
 name: Pylint
 
-on: [push]
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
 
 jobs:
   build:
@@ -20,7 +25,16 @@ jobs:
         python -m pip install --upgrade pip
         python -m pip install uv==0.12.21
         uv sync --locked --extra test --python "${{ matrix.python-version }}"
-    - name: Analysing the code with pylint
+    - name: Analysing application code with pylint
       run: |
-        mapfile -d '' -t python_files < <(git ls-files -z '*.py')
-        uv run --frozen --extra test --python "${{ matrix.python-version }}" --with pylint==4.0.8 pylint "${python_files[@]}"
+        mapfile -d '' -t python_files < <(git ls-files -z -- '*.py' ':!tests/*')
+        uv run --frozen --extra test --python "${{ matrix.python-version }}" --with pylint==4.0.8 pylint --rcfile=.pylintrc "${python_files[@]}"
+    - name: Analysing tests with pylint
+      # Test modules intentionally keep fixture/import conventions and exercise
+      # internal state; correctness checks stay enabled while these four
+      # test-only conventions are relaxed.
+      run: |
+        mapfile -d '' -t python_files < <(git ls-files -z -- 'tests/*.py')
+        uv run --frozen --extra test --python "${{ matrix.python-version }}" --with pylint==4.0.8 pylint --rcfile=.pylintrc \
+          --disable=unused-import,unused-variable,reimported,unnecessary-lambda \
+          "${python_files[@]}"

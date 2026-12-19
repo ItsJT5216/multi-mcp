@@ -47,7 +47,7 @@ def make_pipeline(registry: dict, max_k: int = 5, enable_routing_tool: bool = Tr
     from src.multimcp.retrieval.base import ToolRetriever
 
     class PassthroughRetriever(ToolRetriever):
-        def retrieve(self, context, registry):
+        async def retrieve(self, context, candidates):
             return []
         def rebuild_index(self, registry):
             pass
@@ -121,7 +121,7 @@ class TestBoundedK:
         from src.multimcp.retrieval.base import ToolRetriever
 
         class PassthroughRetriever(ToolRetriever):
-            def retrieve(self, context, registry):
+            async def retrieve(self, context, candidates):
                 return []
             def rebuild_index(self, registry):
                 pass
@@ -180,7 +180,7 @@ class TestRankingEventEmission:
         from src.multimcp.retrieval.base import ToolRetriever
 
         class PassthroughRetriever(ToolRetriever):
-            def retrieve(self, context, registry):
+            async def retrieve(self, context, candidates):
                 return []
             def rebuild_index(self, registry):
                 pass
