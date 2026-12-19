@@ -218,7 +218,7 @@ async def run_all() -> int:
     slow_script = REPO / "/tmp/slow_mcp_server.py"
     slow_script.parent.mkdir(parents=True, exist_ok=True)
     slow_script = Path("/tmp/slow_mcp_server.py")
-    slow_script.write_text("import time\ntime.sleep(9999)\n")
+    slow_script.write_text("import time\ntime.sleep(9999)\n", encoding="utf-8")
 
     from src.multimcp.mcp_client import MCPClientManager
     from src.multimcp.yaml_config import MultiMCPConfig, ServerConfig
@@ -256,7 +256,7 @@ async def run_all() -> int:
                 "args": [calc_path],
             }
         }
-    }))
+    }), encoding="utf-8")
 
     # Use a temp YAML dir so we don't pollute the real config
     import tempfile, os
@@ -327,7 +327,7 @@ async def run_all() -> int:
         "mcpServers": {
             "calc": {"command": "python3", "args": [calc_path]},
         }
-    }))
+    }), encoding="utf-8")
 
     import src.multimcp.multi_mcp as mm_mod
     original_yaml_path = mm_mod.YAML_CONFIG_PATH
@@ -388,7 +388,7 @@ async def run_all() -> int:
           except Exception as e:
               import anyio
               if isinstance(e, ExceptionGroup):
-                  real = [ex for ex in e.exceptions if not isinstance(ex, anyio.ClosedResourceError)]
+                  real = [ex for ex in e.exceptions if not isinstance(ex, anyio.ClosedResourceError)]  # pylint: disable=no-member
                   if real:
                       check("SSE MCP protocol test", False, str(real[0]))
               else:
@@ -655,7 +655,7 @@ async def run_all() -> int:
     header("PHASE 8: POST /mcp_servers — add server at runtime, call its tool")
 
     test_cfg8 = Path("/tmp/multi_mcp_rt8.json")
-    test_cfg8.write_text(json.dumps({"mcpServers": {}}))  # Start empty
+    test_cfg8.write_text(json.dumps({"mcpServers": {}}), encoding="utf-8")  # Start empty
 
     with tempfile.TemporaryDirectory() as tmpdir8:
         mm_mod.YAML_CONFIG_PATH = Path(tmpdir8) / "servers.yaml"
@@ -750,7 +750,7 @@ def explode(x: int) -> str:
 
 if __name__ == "__main__":
     mcp.run()
-""")
+""", encoding="utf-8")
 
     async with AsyncExitStack() as stack9:
         cr9, cw9 = await stack9.enter_async_context(
@@ -834,7 +834,7 @@ if __name__ == "__main__":
     header("PHASE 11: API key authentication")
 
     test_cfg11 = Path("/tmp/multi_mcp_rt11.json")
-    test_cfg11.write_text(json.dumps({"mcpServers": {}}))
+    test_cfg11.write_text(json.dumps({"mcpServers": {}}), encoding="utf-8")
 
     with tempfile.TemporaryDirectory() as tmpdir11:
         mm_mod.YAML_CONFIG_PATH = Path(tmpdir11) / "servers.yaml"
@@ -960,10 +960,7 @@ if __name__ == "__main__":
         try:
             async with AsyncExitStack() as stack:
                 params = StdioServerParameters(command=cmd, args=args_list)
-                cr, cw = await stack.enter_async_context(
-                    asyncio.wait_for(stdio_client(params).__aenter__(), timeout=20)
-                    if False else stdio_client(params)
-                )
+                cr, cw = await stack.enter_async_context(stdio_client(params))
                 sess = await stack.enter_async_context(ClientSession(cr, cw))
                 await asyncio.wait_for(sess.initialize(), timeout=15)
 
@@ -1003,7 +1000,7 @@ if __name__ == "__main__":
         except Exception as e:
             import anyio
             if isinstance(e, ExceptionGroup):
-                real_excs = [ex for ex in e.exceptions
+                real_excs = [ex for ex in e.exceptions  # pylint: disable=no-member
                              if not isinstance(ex, anyio.ClosedResourceError)]
                 if not real_excs:
                     return  # Only ClosedResourceError on cleanup — fine
@@ -1124,7 +1121,7 @@ if __name__ == "__main__":
         except Exception as e:
             import anyio
             if isinstance(e, ExceptionGroup):
-                real_excs = [ex for ex in e.exceptions
+                real_excs = [ex for ex in e.exceptions  # pylint: disable=no-member
                              if not isinstance(ex, anyio.ClosedResourceError)]
                 if real_excs:
                     check("github: connects without error", False, str(real_excs[0]))

@@ -25,7 +25,6 @@ class ToolRetriever(ABC):
         Implementations MUST NOT modify tool_to_server — read-only consumers.
         Returns scored subset ordered by relevance.
         """
-        ...
 
 
 class PassthroughRetriever(ToolRetriever):

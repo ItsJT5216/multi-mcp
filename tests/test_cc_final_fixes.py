@@ -158,7 +158,7 @@ class TestCloseClears:
         manager.clients["srv"] = AsyncMock()
         await manager.close()
         assert manager.server_stacks == {}
-        mock_stack.aclose.assert_awaited_once()
+        mock_stack.aclose.assert_awaited_once()  # pylint: disable=no-member
 
 
 # ---------------------------------------------------------------------------

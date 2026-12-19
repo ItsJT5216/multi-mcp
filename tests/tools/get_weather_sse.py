@@ -13,7 +13,7 @@ async def get_weather(location: str) -> dict:
     weather_api_key = os.environ["OPENWEATHER_API_KEY"]
     url = f"http://api.openweathermap.org/data/2.5/weather?q={location}&appid={weather_api_key}&units=metric"
     try:
-        response = requests.get(url)
+        response = requests.get(url, timeout=30)
         response.raise_for_status()  # Raise an error for bad status codes
         data = response.json()
         return {

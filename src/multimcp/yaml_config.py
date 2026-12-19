@@ -23,7 +23,7 @@ class ServerConfig(BaseModel):
     type: Literal["stdio", "sse", "http", "streamablehttp"] = "stdio"
     always_on: bool = False
     idle_timeout_minutes: int = 5
-    tool_call_timeout_seconds: Optional[float] = Field(default=None, gt=0)
+    tool_call_timeout_seconds: Optional[float] = Field(default=None, gt=0)  # pyre-ignore[6]
     """Max seconds to wait for a tool call response from this server.
 
     When *None* (the default) tool calls wait indefinitely (previous behavior).
@@ -38,18 +38,18 @@ class ServerConfig(BaseModel):
 class RetrievalSettings(BaseModel):
     """Configuration for the intelligent tool retrieval pipeline."""
     enabled: bool = False
-    top_k: int = Field(default=15, ge=1)
-    full_description_count: int = Field(default=3, ge=0)
+    top_k: int = Field(default=15, ge=1)  # pyre-ignore[6]
+    full_description_count: int = Field(default=3, ge=0)  # pyre-ignore[6]
     anchor_tools: list[str] = Field(default_factory=list)
     # Phase 2 fields
     shadow_mode: bool = False
     scorer: Literal["bmxf", "keyword"] = "bmxf"
-    max_k: int = Field(default=20, ge=1, le=20)
+    max_k: int = Field(default=20, ge=1, le=20)  # pyre-ignore[6]
     enable_routing_tool: bool = True
     enable_telemetry: bool = True
-    telemetry_poll_interval: int = Field(default=30, ge=5)
+    telemetry_poll_interval: int = Field(default=30, ge=5)  # pyre-ignore[6]
     # Phase 4 rollout fields
-    canary_percentage: float = Field(default=0.0, ge=0.0, le=100.0)
+    canary_percentage: float = Field(default=0.0, ge=0.0, le=100.0)  # pyre-ignore[6]
     rollout_stage: Literal["shadow", "canary", "ga"] = "shadow"
     # Logging
     log_path: str = ""
@@ -86,7 +86,7 @@ def load_config(path: Path) -> MultiMCPConfig:
     if not path.exists():
         return MultiMCPConfig()
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             raw = yaml.safe_load(f) or {}
         return MultiMCPConfig.model_validate(raw)
     except yaml.YAMLError as e:
@@ -111,7 +111,7 @@ def save_config(config: MultiMCPConfig, path: Path) -> None:
         logger.error(f"❌ Failed to create config directory {path.parent}: {e}")
         raise
     try:
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             yaml.dump(
                 config.model_dump(exclude_none=False),
                 f,

@@ -53,7 +53,7 @@ class AdapterRegistry:
         """Initialize the registry with all available adapters."""
         self._adapters: Dict[str, MCPConfigAdapter] = {}
         for cls in _ALL_ADAPTER_CLASSES:
-            adapter = cls()
+            adapter = cls()  # pyre-ignore[45]
             if backup_dir is not None:
                 adapter.backup_dir = backup_dir
             self._adapters[cls.tool_name] = adapter

@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from typing import Literal, Any, Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import ValidationError
 
 from mcp.server.stdio import stdio_server
 from starlette.applications import Starlette
@@ -490,11 +490,13 @@ class MultiMCP:
         async def _connect_one(server_name: str) -> None:
             try:
                 client = await self.client_manager.get_or_create_client(server_name)
-                if self.proxy:
-                    await self.proxy.initialize_single_client(server_name, client)
-                    if self.proxy.retrieval_pipeline is not None:
-                        self.proxy.retrieval_pipeline.rebuild_catalog(self.proxy.tool_to_server)
-                    await self.proxy._send_tools_list_changed()
+                proxy = self.proxy
+                if proxy is not None:
+                    await proxy.initialize_single_client(server_name, client)
+                    pipeline = proxy.retrieval_pipeline
+                    if pipeline is not None:
+                        pipeline.rebuild_catalog(proxy.tool_to_server)
+                    await proxy._send_tools_list_changed()
                     self.logger.info(f"✅ Always-on server '{server_name}' connected")
             except Exception as e:
                 self.logger.warning(f"⚠️ Always-on '{server_name}' failed to connect: {e}")
@@ -517,7 +519,9 @@ class MultiMCP:
         async def _connect_one(server_name: str) -> None:
             try:
                 client = await self.client_manager.get_or_create_client(server_name)
-                await self.proxy.initialize_single_client(server_name, client)
+                proxy = self.proxy
+                assert proxy is not None
+                await proxy.initialize_single_client(server_name, client)
             except Exception as e:
                 self.logger.warning(
                     f"⚠️ Failed to connect '{server_name}' during JSON-config init: {e}"
@@ -691,10 +695,13 @@ class MultiMCP:
             async def _on_server_reconnected(server_name: str, client) -> None:
                 """Called by watchdog after reconnect — refresh proxy tool mappings."""
                 try:
-                    await self.proxy.initialize_single_client(server_name, client)
-                    if self.proxy.retrieval_pipeline is not None:
-                        self.proxy.retrieval_pipeline.rebuild_catalog(self.proxy.tool_to_server)
-                    await self.proxy._send_tools_list_changed()
+                    proxy = self.proxy
+                    assert proxy is not None
+                    await proxy.initialize_single_client(server_name, client)
+                    pipeline = proxy.retrieval_pipeline
+                    if pipeline is not None:
+                        pipeline.rebuild_catalog(proxy.tool_to_server)
+                    await proxy._send_tools_list_changed()
                     self.logger.info(f"✅ Proxy updated after watchdog reconnect of '{server_name}'")
                 except Exception as e:
                     self.logger.warning(f"⚠️ Failed to update proxy after reconnect of '{server_name}': {e}")
@@ -707,7 +714,7 @@ class MultiMCP:
             # Wait for server or shutdown signal
             server_task = asyncio.create_task(self.start_server())
             shutdown_task = asyncio.create_task(shutdown_event.wait())
-            done, pending = await asyncio.wait(
+            _, pending = await asyncio.wait(
                 {server_task, shutdown_task}, return_when=asyncio.FIRST_COMPLETED
             )
 
@@ -796,12 +803,14 @@ class MultiMCP:
 
     async def start_stdio_server(self) -> None:
         """Run the proxy server over stdio."""
+        proxy = self.proxy
+        assert proxy is not None
         async with stdio_server() as (read_stream, write_stream):
             try:
-                await self.proxy.run(
+                await proxy.run(
                     read_stream,
                     write_stream,
-                    self.proxy.create_initialization_options(),
+                    proxy.create_initialization_options(),
                 )
             except (anyio.ClosedResourceError, ExceptionGroup) as e:
                 # Stdin closing while in-flight handlers write responses is expected.
@@ -809,7 +818,7 @@ class MultiMCP:
                 if isinstance(e, ExceptionGroup):
                     _, unhandled = e.split(anyio.ClosedResourceError)
                     if unhandled:
-                        raise unhandled
+                        raise unhandled from e
                 self.logger.debug("Stdio stream closed during shutdown (expected)")
 
     def create_starlette_app(self) -> Starlette:
@@ -918,11 +927,13 @@ class MultiMCP:
 
     async def handle_mcp_servers(self, request: Request) -> JSONResponse:
         """Handle GET/POST/DELETE to list, add, or remove MCP clients at runtime."""
+        proxy = self.proxy
+        assert proxy is not None
         method = request.method
 
         if method == "GET":
-            active = list(self.proxy.client_manager.clients.keys())
-            pending = list(self.proxy.client_manager.pending_configs.keys())
+            active = list(proxy.client_manager.clients.keys())
+            pending = list(proxy.client_manager.pending_configs.keys())
             return JSONResponse({"active_servers": active, "pending_servers": pending})
 
         elif method == "POST":
@@ -952,7 +963,7 @@ class MultiMCP:
                             f"⚠️ Rejected /mcp_servers POST — SSRF check failed for '{name}': {ssrf_err}"
                         )
                         return JSONResponse({"error": str(ssrf_err)}, status_code=403)
-                self.proxy.client_manager.add_pending_server(name, config)
+                proxy.client_manager.add_pending_server(name, config)
                 added.append(name)
 
             if not added:
@@ -962,14 +973,14 @@ class MultiMCP:
 
             # Try to eagerly connect new servers for immediate availability
             try:
-                new_clients = await self.proxy.client_manager.create_clients(
+                new_clients = await proxy.client_manager.create_clients(
                     {"mcpServers": {n: servers[n] for n in added}}
                 )
                 for name, client in new_clients.items():
-                    await self.proxy.register_client(name, client)
+                    await proxy.register_client(name, client)
                 # Rebuild the active retriever index after dynamic server add when supported.
-                if self.proxy.retrieval_pipeline is not None and self.proxy.tool_to_server:
-                    self.proxy.retrieval_pipeline.rebuild_catalog(self.proxy.tool_to_server)
+                if proxy.retrieval_pipeline is not None and proxy.tool_to_server:
+                    proxy.retrieval_pipeline.rebuild_catalog(proxy.tool_to_server)
                 return JSONResponse({"message": f"Added {list(new_clients.keys())}"})
             except ValueError as e:
                 # Security validation failure (command not allowed, SSRF attempt, etc.)
@@ -988,17 +999,17 @@ class MultiMCP:
                     {"error": "Missing client name in path"}, status_code=400
                 )
 
-            client = self.proxy.client_manager.clients.get(name)
+            client = proxy.client_manager.clients.get(name)
             if not client:
                 return JSONResponse(
                     {"error": f"No client named '{name}'"}, status_code=404
                 )
 
             try:
-                await self.proxy.unregister_client(name)
+                await proxy.unregister_client(name)
                 # Rebuild the active retriever index after dynamic server remove when supported.
-                if self.proxy.retrieval_pipeline is not None and self.proxy.tool_to_server:
-                    self.proxy.retrieval_pipeline.rebuild_catalog(self.proxy.tool_to_server)
+                if proxy.retrieval_pipeline is not None and proxy.tool_to_server:
+                    proxy.retrieval_pipeline.rebuild_catalog(proxy.tool_to_server)
                 return JSONResponse(
                     {"message": f"Client '{name}' removed successfully"}
                 )
@@ -1030,16 +1041,17 @@ class MultiMCP:
     async def handle_health(self, request: Request) -> JSONResponse:
         """Return health status with connected and pending server counts."""
         try:
-            if not self.proxy:
+            proxy = self.proxy
+            if not proxy:
                 return JSONResponse(
                     {"status": "unavailable", "error": "Proxy not initialized"},
                     status_code=503,
                 )
 
             # Count connected servers
-            connected_count = len(self.proxy.client_manager.clients)
+            connected_count = len(proxy.client_manager.clients)
 
-            pending_configs = self.proxy.client_manager.pending_configs
+            pending_configs = proxy.client_manager.pending_configs
             pending_count = len(pending_configs)
 
             return JSONResponse(
@@ -1059,6 +1071,8 @@ class MultiMCP:
 
     async def handle_mcp_control(self, request: Request) -> JSONResponse:
         """Handle POST /mcp_control for manual server enable/disable."""
+        proxy = self.proxy
+        assert proxy is not None
         try:
             try:
                 payload = await request.json()
@@ -1077,14 +1091,14 @@ class MultiMCP:
 
             if action == "enable":
                 # Check if server is already active
-                if server_name in self.proxy.client_manager.clients:
+                if server_name in proxy.client_manager.clients:
                     return JSONResponse(
                         {"message": f"Server '{server_name}' already active"},
                         status_code=200,
                     )
 
                 # Check if server exists in pending configs
-                if server_name not in self.proxy.client_manager.pending_configs:
+                if server_name not in proxy.client_manager.pending_configs:
                     return JSONResponse(
                         {
                             "error": f"Server '{server_name}' not found in pending configs"
@@ -1094,10 +1108,10 @@ class MultiMCP:
 
                 # Enable the server
                 try:
-                    client = await self.proxy.client_manager.get_or_create_client(
+                    client = await proxy.client_manager.get_or_create_client(
                         server_name
                     )
-                    await self.proxy.register_client(server_name, client)
+                    await proxy.register_client(server_name, client)
 
                     return JSONResponse(
                         {"message": f"Server '{server_name}' enabled successfully"}
@@ -1111,7 +1125,7 @@ class MultiMCP:
 
             elif action == "disable":
                 # Check if server is active
-                if server_name not in self.proxy.client_manager.clients:
+                if server_name not in proxy.client_manager.clients:
                     return JSONResponse(
                         {"error": f"Server '{server_name}' not active"}, status_code=404
                     )
@@ -1120,7 +1134,7 @@ class MultiMCP:
                 try:
                     # Get the server config before unregistering
                     # For now, we'll just unregister. Full disable logic would store config
-                    await self.proxy.unregister_client(server_name)
+                    await proxy.unregister_client(server_name)
 
                     return JSONResponse(
                         {"message": f"Server '{server_name}' disabled successfully"}
@@ -1151,8 +1165,8 @@ class MultiMCP:
 
                 # Verify server is known (active or pending)
                 known = (
-                    server_name in self.proxy.client_manager.clients
-                    or server_name in self.proxy.client_manager.pending_configs
+                    server_name in proxy.client_manager.clients
+                    or server_name in proxy.client_manager.pending_configs
                 )
                 if not known:
                     return JSONResponse(
@@ -1161,12 +1175,11 @@ class MultiMCP:
 
                 try:
                     # Give proxy a reference to the YAML config for schema reconstruction
-                    self.proxy._yaml_config_ref = getattr(self, "_yaml_config_cache", None)
-                    result = await self.proxy.toggle_tool(server_name, tool_name, enabled)
+                    proxy._yaml_config_ref = getattr(self, "_yaml_config_cache", None)
+                    result = await proxy.toggle_tool(server_name, tool_name, enabled)
 
                     # Persist to YAML (best-effort — runtime state already updated)
                     try:
-                        from src.multimcp.yaml_config import load_config, save_config
                         cfg = load_config(YAML_CONFIG_PATH)
                         srv = cfg.servers.get(server_name)
                         if srv and tool_name in srv.tools:

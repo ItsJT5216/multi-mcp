@@ -28,7 +28,7 @@ Improvements over the original mcp_client.py:
 """
 
 from contextlib import AsyncExitStack
-from typing import Any, Awaitable, Callable, Dict, Optional, Set
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Optional, Set
 import ipaddress
 import os
 import asyncio
@@ -42,6 +42,9 @@ from mcp.client.session import ClientSession
 from mcp.client.sse import sse_client
 from mcp.client.streamable_http import streamable_http_client
 from src.utils.logger import get_logger
+
+if TYPE_CHECKING:
+    from src.multimcp.yaml_config import MultiMCPConfig
 
 
 # ── Security: command and URL validation ───────────────────────────────
@@ -128,7 +131,7 @@ async def _validate_url(url: str) -> None:
     try:
         addrs = await loop.getaddrinfo(hostname, None)
     except socket.gaierror as e:
-        raise ValueError(f"Could not resolve hostname '{hostname}': {e}")
+        raise ValueError(f"Could not resolve hostname '{hostname}': {e}") from e
 
     for _family, _type, _proto, _canon, sockaddr in addrs:
         ip_str = sockaddr[0]
@@ -702,7 +705,7 @@ class MCPClientManager:
                         break
                     try:
                         await asyncio.wait_for(session.send_ping(), timeout=15)
-                    except asyncio.CancelledError:
+                    except asyncio.CancelledError:  # pylint: disable=try-except-raise
                         raise
                     except Exception:
                         self.logger.warning(

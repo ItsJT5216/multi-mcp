@@ -250,4 +250,5 @@ class BMXFRetriever(ToolRetriever):
             return scored
 
         # Live mode: return top max_k
-        return scored[:max_k]
+        result: list[ScoredTool] = [s for i, s in enumerate(scored) if i < max_k]
+        return result

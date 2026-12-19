@@ -222,14 +222,11 @@ class TestMCPControlEndpoint:
     async def test_mcp_control_enable_activates_pending_server(self):
         """Test POST /mcp_control with action=enable activates a pending server."""
         # This test requires HTTP client, will implement after core logic works
-        pass
 
     async def test_mcp_control_disable_moves_server_to_pending(self):
         """Test POST /mcp_control with action=disable moves server to pending."""
         # This test requires HTTP client, will implement after core logic works
-        pass
 
     async def test_mcp_control_requires_auth_when_enabled(self):
         """Test that /mcp_control respects API key auth."""
         # This test requires HTTP client, will implement after core logic works
-        pass

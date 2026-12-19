@@ -263,7 +263,7 @@ class TelemetryScanner:
         to avoid blocking the event loop with filesystem I/O.
         """
         return await anyio.to_thread.run_sync(
-            functools.partial(self.scan_roots, root_uris, root_names)
+            functools.partial(self.scan_roots, root_uris, root_names)  # pyre-ignore[6]
         )
 
 
