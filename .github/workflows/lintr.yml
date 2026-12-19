@@ -50,16 +50,27 @@ jobs:
         if: steps.r_source_check.outputs.applicable == 'true'
         uses: r-lib/actions/setup-r@d3c5be51b12e724e68f33216ca3c148b66d5f0b6
 
-      - name: Setup lintr
+      - name: Install lintr
         if: steps.r_source_check.outputs.applicable == 'true'
-        uses: r-lib/actions/setup-r-dependencies@d3c5be51b12e724e68f33216ca3c148b66d5f0b6
-        with:
-          extra-packages: |
-            any::lintr
-            any::jsonlite
+        env:
+          R_LIBS_USER: ${{ runner.temp }}/lintr-library
+        run: |
+          # Install into a runner-writable library so no sudo or root-owned library is needed.
+          lib <- Sys.getenv("R_LIBS_USER")
+          dir.create(lib, recursive = TRUE, showWarnings = FALSE)
+          .libPaths(c(lib, .libPaths()))
+          packages <- c("lintr", "jsonlite")
+          install.packages(packages, lib = lib)
+          installed <- vapply(packages, requireNamespace, logical(1), lib.loc = lib, quietly = TRUE)
+          if (!all(installed)) {
+            stop("Failed to install: ", paste(packages[!installed], collapse = ", "))
+          }
+        shell: Rscript {0}
 
       - name: Run lintr
         if: steps.r_source_check.outputs.applicable == 'true'
+        env:
+          R_LIBS_USER: ${{ runner.temp }}/lintr-library
         run: |
           # Match the documented lint_dir() formats for discovery and scanning.
           source_pattern <- "(?i)[.](r|rmd|qmd|rnw|rhtml|rrst|rtex|rtxt)$"
