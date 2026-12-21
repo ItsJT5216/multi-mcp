@@ -70,6 +70,9 @@ def toggle(server, name, enabled):
     pytest.param("a: &x on\nb: *x\n", {"b": Replace(False)},
                  "a: &x on\nb: false\n", id="alias replaced by its own value"),
     pytest.param("", {"a": {"b": 1}}, "a:\n  b: 1\n", id="empty file"),
+    pytest.param("---\n", {"a": {"b": 1}}, "---\na:\n  b: 1\n", id="empty document"),
+    pytest.param("--- {}\n", {"a": 1}, "---\na: 1\n", id="empty braces document"),
+    pytest.param("--- # c\n...\n", {"a": 1}, "--- # c\na: 1\n...\n", id="empty document with an end marker"),
     pytest.param("# only a comment", {"a": 1}, "# only a comment\na: 1", id="comments only"),
 ])
 def test_edit_changes_only_the_target(before, changes, after):
@@ -79,6 +82,7 @@ def test_edit_changes_only_the_target(before, changes, after):
 @pytest.mark.parametrize("text, changes", [
     ("a: &t {x: 1}\nb: *t\n", {"b": {"x": Replace(2)}}),
     ("a: &t {x: 1}\nb: *t\n", {"a": {"x": Replace(2)}}),
+    ("a: &t 1\nb: *t\n", {"a": Replace(2)}),
     ("d: &d {t: {x: 1}}\na:\n  <<: *d\n", {"a": {"t": {"y": 1}}}),
 ])
 def test_edit_refuses_to_change_values_shared_by_an_anchor(text, changes):
@@ -252,6 +256,19 @@ def test_edit_is_redone_when_the_file_changes_underneath(tmp_path):
     assert path.read_text() == HAND_WRITTEN.replace("{enabled: yes", "{enabled: false") + "sources: [/theirs]\n"
 
 
+def test_edit_is_redone_when_the_file_is_deleted_underneath(tmp_path):
+    path = tmp_path / "servers.yaml"
+    path.write_text(HAND_WRITTEN)
+
+    def change(config):
+        path.unlink(missing_ok=True)
+        config.servers["new"] = ServerConfig(command="x")
+
+    update_config(path, change)
+
+    assert list(load_config(path).servers) == ["new"]
+
+
 def test_failed_write_leaves_the_file_whole(tmp_path):
     path = tmp_path / "servers.yaml"
     path.write_text(HAND_WRITTEN)
@@ -274,6 +291,21 @@ def test_symlink_and_permissions_are_kept(tmp_path):
     assert link.is_symlink()
     assert stat.S_IMODE(real.stat().st_mode) == 0o640
     assert load_config(real).servers["github"].tools["search"].enabled is False
+
+
+def test_private_config_is_never_readable_by_others(tmp_path, monkeypatch):
+    path = tmp_path / "servers.yaml"
+    path.write_text(HAND_WRITTEN)
+    path.chmod(0o600)
+    modes = []
+
+    def fsync(fd):  # the new contents are on disk but not yet swapped in
+        modes.append(stat.S_IMODE(yaml_config.os.fstat(fd).st_mode))
+
+    monkeypatch.setattr(yaml_config.os, "fsync", fsync)
+    update_config(path, toggle("github", "search", False))
+
+    assert modes == [0o600]
 
 
 def test_edit_keeps_a_legacy_encoding(tmp_path, monkeypatch):

@@ -1240,6 +1240,7 @@ class TestYamlConfigBackupDir:
     def test_backup_dir_round_trips_through_yaml(self, tmp_path: Path) -> None:
         from src.multimcp.yaml_config import update_config, load_config
         p = tmp_path / "servers.yaml"
-        update_config(p, lambda c: setattr(c, "backup_dir", "/tmp/backups"))
+        backups = str(tmp_path / "backups")
+        update_config(p, lambda c: setattr(c, "backup_dir", backups))
         loaded = load_config(p)
-        assert loaded.backup_dir == "/tmp/backups"
+        assert loaded.backup_dir == backups

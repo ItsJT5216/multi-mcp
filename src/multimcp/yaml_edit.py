@@ -42,7 +42,11 @@ def edit_yaml(text: str, changes: dict[str, Any], ascii_only: bool = False) -> s
     if lacks_final_newline:
         result = result.removesuffix(newline)
 
-    if yaml.safe_load(result) != _merged(yaml.safe_load(text), changes):
+    try:
+        as_intended = yaml.safe_load(result) == _merged(yaml.safe_load(text), changes)
+    except yaml.YAMLError:  # the edit replaced an anchor that is used elsewhere
+        as_intended = False
+    if not as_intended:
         raise ValueError(
             "this change can't be made without also changing other values "
             "(are they shared through a YAML anchor?)"
@@ -196,7 +200,8 @@ class _Splices:
         elif in_flow:
             self._replace(node, _plain(changes), indent, in_flow)
         else:
-            self._splice(self._end_of_text_before(node), "", node.end)
+            if written:
+                self._splice(self._end_of_text_before(node), "", node.end)
             self.insert_lines(self._next_line(node.end), changes, indent)
 
     def _replace(self, node: _Node, value: Any, key_column: int, in_flow: bool) -> None:

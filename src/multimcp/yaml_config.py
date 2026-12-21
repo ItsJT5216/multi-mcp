@@ -2,7 +2,7 @@ from __future__ import annotations
 import locale
 import os
 from pathlib import Path
-import shutil
+import stat
 from typing import Any, Callable, Literal, Optional
 import uuid
 import yaml
@@ -128,13 +128,15 @@ def update_config(path: Path, change: Callable[[MultiMCPConfig], object]) -> Mul
     """
     while True:
         before: Optional[bytes]
+        mode: Optional[int]
         try:
             # Opened for writing too, so a read-only config stays read-only
             # even though the swap below would only need the directory.
             with open(path, "r+b") as f:
                 before = f.read()
+                mode = stat.S_IMODE(os.fstat(f.fileno()).st_mode)
         except FileNotFoundError:
-            before = None
+            before, mode = None, None
         try:
             text, encoding = _decode(before or b"")
             config = _parse(text)
@@ -146,7 +148,7 @@ def update_config(path: Path, change: Callable[[MultiMCPConfig], object]) -> Mul
             edited = edit_yaml(text, changes, ascii_only=encoding != "utf-8")
         except (ValueError, yaml.YAMLError) as e:
             raise ConfigError(f"Could not update {path}: {e}") from e
-        if _swap(path, before, edited.encode(encoding)):
+        if _swap(path, before, edited.encode(encoding), mode):
             return updated
 
 
@@ -185,22 +187,28 @@ def _changes(before: BaseModel, after: BaseModel) -> dict[str, Any]:
     return changes
 
 
-def _swap(path: Path, before: Optional[bytes], after: bytes) -> bool:
+def _swap(path: Path, before: Optional[bytes], after: bytes, mode: Optional[int]) -> bool:
     """Atomically replace the file, unless it no longer holds *before*.
 
     The new contents are written beside the file and renamed over it, so a
-    crash or a concurrent reader never sees a half-written config.
+    crash or a concurrent reader never sees a half-written config. *mode* is the
+    file's permissions, or None for a new file, which gets the default ones.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     target = path.resolve()  # a symlinked config stays a symlink
     temp = target.with_name(f".{target.name}.{uuid.uuid4().hex}.tmp")
+
+    def create(name: str, flags: int) -> int:
+        # Never readable by more people than the config itself, which can hold secrets.
+        return os.open(name, flags, 0o666 if mode is None else mode)
+
     try:
-        with open(temp, "wb") as f:
+        with open(temp, "wb", opener=create) as f:
             f.write(after)
             f.flush()
             os.fsync(f.fileno())
-        if before is not None:
-            shutil.copymode(target, temp)
+        if mode is not None:
+            os.chmod(temp, mode)  # the umask may have taken bits away
         current: Optional[bytes]
         try:
             current = target.read_bytes()
