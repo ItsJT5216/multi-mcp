@@ -1,4 +1,5 @@
 from __future__ import annotations
+import locale
 from pathlib import Path
 from typing import Literal, Optional
 import yaml
@@ -86,8 +87,14 @@ def load_config(path: Path) -> MultiMCPConfig:
     if not path.exists():
         return MultiMCPConfig()
     try:
-        with open(path, encoding="utf-8") as f:
-            raw = yaml.safe_load(f) or {}
+        data = path.read_bytes()
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            # Configs saved before UTF-8 was enforced used the locale encoding
+            # (e.g. cp1252 on Windows); read them the way they were written.
+            text = data.decode(locale.getpreferredencoding(False))
+        raw = yaml.safe_load(text) or {}
         return MultiMCPConfig.model_validate(raw)
     except yaml.YAMLError as e:
         logger.error(f"❌ Invalid YAML in {path}: {e}")
