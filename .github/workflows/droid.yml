@@ -29,9 +29,23 @@ jobs:
           n=$(( (GITHUB_RUN_NUMBER - 1) % 3 + 1 ))
           p=generic-chat-completion-api; [ "$n" = 3 ] && p=openai
           echo "Reviewer: PR-Review-Agent-$n ($p)"
-          mkdir -p ~/.factory
-          jq -n --arg n "$n" --arg p "$p" --arg k "$KEY" \
-            '{customModels:[{id:"custom:pr-review",displayName:"PR Review",model:("PR-Review-Agent-"+$n),provider:$p,baseUrl:"https://zenith-mcp.duckdns.org/v1",apiKey:$k}]}' \
+          mkdir -p ~/.factory/hooks
+          # One-time wrap-up nudge: silent for 25 minutes from here, then one
+          # note to each Droid session on its next tool call, then silent again.
+          hook="$HOME/.factory/hooks/wrap-up-nudge.sh"
+          cat > "$hook" <<'EOF'
+          #!/bin/sh
+          input=$(cat)
+          [ $(( $(date +%s) - $1 )) -ge 1500 ] || exit 0
+          id=$(printf '%s' "$input" | jq -r '.session_id // empty' | tr -cd 'A-Za-z0-9_-')
+          [ -n "$id" ] && mkdir "${0%/*}/nudged-$id" 2>/dev/null || exit 0
+          jq -n --arg m "This GitHub run has approximately 5 minutes left. Finish what you're working on, note what is still left unreviewed, and post your review." \
+            '{hookSpecificOutput:{hookEventName:"PostToolUse",additionalContext:$m}}'
+          EOF
+          chmod +x "$hook"
+          jq -n --arg n "$n" --arg p "$p" --arg k "$KEY" --arg h "$hook $(date +%s)" \
+            '{customModels:[{id:"custom:pr-review",displayName:"PR Review",model:("PR-Review-Agent-"+$n),provider:$p,baseUrl:"https://zenith-mcp.duckdns.org/v1",apiKey:$k}],
+              hooks:{PostToolUse:[{hooks:[{type:"command",command:$h,timeout:10}]}]}}' \
             > ~/.factory/settings.json
       - uses: Factory-AI/droid-action@main
         with:
