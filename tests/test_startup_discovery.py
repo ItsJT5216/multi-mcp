@@ -97,7 +97,7 @@ async def test_discover_all_keeps_always_on_connected():
 
 @pytest.mark.asyncio
 async def test_discover_all_handles_failed_server_gracefully():
-    """If a server fails during discovery, result for that server is empty list."""
+    """If a server fails during discovery, result for that server is None."""
     manager = MCPClientManager()
 
     config = MultiMCPConfig(servers={
@@ -109,4 +109,4 @@ async def test_discover_all_handles_failed_server_gracefully():
         results = await manager.discover_all(config)
 
     assert "broken_server" in results
-    assert results["broken_server"] == []
+    assert results["broken_server"] is None

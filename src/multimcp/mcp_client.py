@@ -283,16 +283,17 @@ class MCPClientManager:
 
     # ── Discovery (concurrent) ─────────────────────────────────────────
 
-    async def discover_all(self, config: "MultiMCPConfig") -> Dict[str, list]:
+    async def discover_all(self, config: "MultiMCPConfig") -> Dict[str, Optional[list]]:
         """Connect to every server, fetch tool lists, disconnect lazy ones.
 
         Runs discovery concurrently (bounded by connection semaphore) for
         dramatically faster startup with multiple servers.
 
         Returns:
-            Dict mapping server_name -> list[types.Tool]
+            Dict mapping server_name -> list[types.Tool], or None for a server
+            whose tools could not be fetched
         """
-        async def _discover_one(name: str, server_config) -> tuple[str, list]:
+        async def _discover_one(name: str, server_config) -> tuple[str, Optional[list]]:
             """Discover a single server (semaphore-bounded)."""
             async with self._connection_semaphore:
                 try:
@@ -305,10 +306,10 @@ class MCPClientManager:
                     self.logger.error(
                         f"❌ Discovery timeout for '{name}' (>{self._connection_timeout}s)"
                     )
-                    return (name, [])
+                    return (name, None)
                 except Exception as e:
                     self.logger.error(f"❌ Discovery failed for '{name}': {e}")
-                    return (name, [])
+                    return (name, None)
 
         # Launch all discoveries concurrently
         tasks = [
@@ -318,7 +319,7 @@ class MCPClientManager:
         results_list = await asyncio.gather(*tasks, return_exceptions=False)
         return dict(results_list)
 
-    async def _discover_server(self, name: str, server_config) -> list:
+    async def _discover_server(self, name: str, server_config) -> Optional[list]:
         """Discover tools from a single server (auto-detects transport)."""
         server_dict = server_config.model_dump(exclude_none=True)
         command = server_dict.get("command")
@@ -326,13 +327,13 @@ class MCPClientManager:
 
         if not command and not url:
             self.logger.warning(f"⚠️ Skipping '{name}': no command or URL")
-            return []
+            return None
 
         if url:
             return await self._discover_http(name, url, server_config)
         return await self._discover_stdio(name, server_dict, server_config)
 
-    async def _discover_http(self, name: str, url: str, server_config) -> list:
+    async def _discover_http(self, name: str, url: str, server_config) -> Optional[list]:
         """Discover tools from an HTTP/SSE server using unified transport negotiation."""
         transport_type = getattr(server_config, "type", "stdio")
         # Map 'stdio' default to None for auto-detect when URL is present
@@ -354,14 +355,14 @@ class MCPClientManager:
             return tools
         except Exception as e:
             self.logger.error(f"❌ HTTP discovery failed for '{name}': {e}")
-            return []
+            return None
         finally:
             try:
                 await server_stack.aclose()
             except Exception:
                 pass
 
-    async def _discover_stdio(self, name: str, server_dict: dict, server_config) -> list:
+    async def _discover_stdio(self, name: str, server_dict: dict, server_config) -> Optional[list]:
         """Discover tools from a stdio server. Keeps always_on servers connected."""
         server_stack = AsyncExitStack()
         try:
@@ -408,7 +409,7 @@ class MCPClientManager:
             except Exception:
                 pass
             if isinstance(e, Exception):
-                return []
+                return None
             raise
 
     # ── Lazy client access ─────────────────────────────────────────────

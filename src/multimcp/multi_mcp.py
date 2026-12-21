@@ -20,7 +20,7 @@ from mcp.server.sse import SseServerTransport
 
 from src.multimcp.mcp_client import MCPClientManager, _validate_url
 from src.multimcp.mcp_proxy import MCPProxyServer
-from src.multimcp.yaml_config import load_config, save_config, MultiMCPConfig, ServerConfig
+from src.multimcp.yaml_config import load_config, update_config, MultiMCPConfig, ServerConfig
 from src.multimcp.cache_manager import merge_discovered_tools, get_enabled_tools
 from src.utils.logger import configure_logging, get_logger
 
@@ -79,7 +79,7 @@ class MultiMCP:
         """Load YAML config or run first-time discovery. Apply settings to client_manager."""
         config = load_config(yaml_path)
 
-        if not config.servers:
+        if config is None:
             self.logger.info("No YAML config found — running first-time discovery...")
             config = await self._first_run_discovery(yaml_path)
         else:
@@ -154,12 +154,25 @@ class MultiMCP:
             config.servers[name] = ServerConfig(**filtered)
 
         discovered = await self.client_manager.discover_all(config)
-        for server_name, tools in discovered.items():
-            merge_discovered_tools(config, server_name, tools)
-
-        save_config(config, yaml_path)
-        self.logger.info(f"Wrote initial config to {yaml_path}")
+        config = self._add_servers(yaml_path, config.servers, discovered)
+        if config.servers:
+            self.logger.info(f"Wrote initial config to {yaml_path}")
         return config
+
+    @staticmethod
+    def _add_servers(
+        yaml_path: Path,
+        servers: dict[str, ServerConfig],
+        discovered: dict[str, Optional[list]],
+    ) -> MultiMCPConfig:
+        """Add servers and their discovered tools to the YAML, keeping what it already has."""
+        def add(config: MultiMCPConfig) -> None:
+            for name, server in servers.items():
+                if name not in config.servers:
+                    config.servers[name] = server.model_copy(deep=True)
+                    merge_discovered_tools(config, name, discovered.get(name))
+
+        return update_config(yaml_path, add)
 
     @staticmethod
     def _extract_mcp_servers(data: dict) -> dict[str, dict]:
@@ -418,19 +431,11 @@ class MultiMCP:
     async def _discover_new_servers(
         self, config: MultiMCPConfig, new_servers: dict, yaml_path: Path
     ) -> MultiMCPConfig:
-        """Discover tools from new servers and merge them into existing config.
-
-        Only mutates config.servers AFTER successful discovery per-server."""
+        """Discover tools from new servers and add them to the YAML."""
         discovery_config = MultiMCPConfig(servers=new_servers)
         discovered = await self.client_manager.discover_all(discovery_config)
-        for server_name, tools in discovered.items():
-            # Only add to config after successful discovery
-            if server_name in new_servers:
-                config.servers[server_name] = new_servers[server_name]
-            merge_discovered_tools(config, server_name, tools)
-
         if discovered:
-            save_config(config, yaml_path)
+            config = self._add_servers(yaml_path, new_servers, discovered)
             self.logger.info(f"\U0001f4dd Updated config with new servers at {yaml_path}")
         return config
 
@@ -1180,11 +1185,12 @@ class MultiMCP:
 
                     # Persist to YAML (best-effort — runtime state already updated)
                     try:
-                        cfg = load_config(YAML_CONFIG_PATH)
-                        srv = cfg.servers.get(server_name)
-                        if srv and tool_name in srv.tools:
-                            srv.tools[tool_name].enabled = enabled
-                            save_config(cfg, YAML_CONFIG_PATH)
+                        def set_enabled(cfg: MultiMCPConfig) -> None:
+                            srv = cfg.servers.get(server_name)
+                            if srv and tool_name in srv.tools:
+                                srv.tools[tool_name].enabled = enabled
+
+                        await asyncio.to_thread(update_config, YAML_CONFIG_PATH, set_enabled)
                     except Exception as yaml_err:
                         self.logger.warning(
                             f"⚠️ Could not persist tool toggle to YAML: {yaml_err}"

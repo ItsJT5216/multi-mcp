@@ -28,7 +28,7 @@ Most MCP setups require configuring every server individually in every tool (Cla
 - **Always-on servers** — stays connected permanently, auto-reconnects if dropped
 - **Per-tool enable/disable** — expose exactly the tools you want from each server
 - **Smart refresh** — re-discovers tools without overwriting your settings
-- **Stale tool cleanup** — tools that disappear from a server and were disabled get pruned automatically
+- **Edits in place** — only the value that changed is written to the YAML; comments, order and formatting stay as you left them
 - **Supports all transports** — stdio, SSE, and Streamable HTTP (2025 spec)
 - **Tool namespacing** — `server::tool_name` prevents conflicts across servers
 - **Runtime HTTP API** — add/remove servers without restarting (SSE mode)
@@ -103,7 +103,6 @@ servers:
 | `enabled: true` | Exposed to AI |
 | `enabled: false` | Hidden — setting is never overwritten by refresh |
 | Tool disappears from server | Marked `stale: true`, your setting preserved |
-| `stale: true` + `enabled: false` | Cleaned up on next refresh |
 | No `tools` key | All tools pass through (default) |
 
 To disable a tool, just set `enabled: false` and save. Takes effect on next `multi-mcp start`.

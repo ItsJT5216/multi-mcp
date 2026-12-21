@@ -1238,9 +1238,8 @@ class TestYamlConfigBackupDir:
         assert cfg.backup_dir is None
 
     def test_backup_dir_round_trips_through_yaml(self, tmp_path: Path) -> None:
-        from src.multimcp.yaml_config import MultiMCPConfig, save_config, load_config
-        cfg = MultiMCPConfig(backup_dir="/tmp/backups")
+        from src.multimcp.yaml_config import update_config, load_config
         p = tmp_path / "servers.yaml"
-        save_config(cfg, p)
+        update_config(p, lambda c: setattr(c, "backup_dir", "/tmp/backups"))
         loaded = load_config(p)
         assert loaded.backup_dir == "/tmp/backups"

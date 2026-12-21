@@ -1,6 +1,6 @@
 import pytest
 from pathlib import Path
-from src.multimcp.yaml_config import MultiMCPConfig, ServerConfig, ToolEntry, save_config
+from src.multimcp.yaml_config import MultiMCPConfig, ServerConfig, ToolEntry, update_config
 from src.multimcp.cli import cmd_list, cmd_status
 
 def test_cmd_list_shows_enabled_and_disabled(tmp_path):
@@ -12,7 +12,7 @@ def test_cmd_list_shows_enabled_and_disabled(tmp_path):
         })
     })
     path = tmp_path / "servers.yaml"
-    save_config(config, path)
+    update_config(path, lambda c: c.servers.update(config.servers))
 
     output = cmd_list(yaml_path=path)
     assert "search_repositories" in output
@@ -27,7 +27,7 @@ def test_cmd_status_shows_server_counts(tmp_path):
         "exa": ServerConfig(always_on=False, tools={"t2": ToolEntry(), "t3": ToolEntry(enabled=False)}),
     })
     path = tmp_path / "servers.yaml"
-    save_config(config, path)
+    update_config(path, lambda c: c.servers.update(config.servers))
 
     output = cmd_status(yaml_path=path)
     assert "github" in output
@@ -51,7 +51,7 @@ async def test_cmd_refresh_updates_yaml(tmp_path):
         "exa": ServerConfig(url="https://mcp.exa.ai/mcp", always_on=False)
     })
     path = tmp_path / "servers.yaml"
-    save_config(config, path)
+    update_config(path, lambda c: c.servers.update(config.servers))
 
     mock_tool = MagicMock(spec=types.Tool)
     mock_tool.name = "web_search_exa"
