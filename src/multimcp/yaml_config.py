@@ -15,7 +15,7 @@ class ConfigError(ValueError):
 
 
 class _ConfigModel(BaseModel):
-    @model_validator(mode="before")
+    @model_validator(mode="before")  # pyre-ignore[56]
     @classmethod
     def _blank_means_default(cls, data: Any) -> Any:
         """Treat a key with nothing after it (``tools:``) as if it were left out."""

@@ -231,6 +231,6 @@ class _Splices:
         return self._inline(_plain(changes))[1:-1]
 
     def _dump(self, value: Any, **options: Any) -> str:
-        return yaml.dump(
+        return yaml.dump(  # pyre-ignore[7]
             value, Dumper=_Dumper, sort_keys=False, allow_unicode=not self.ascii_only, **options
         )
