@@ -1,4 +1,5 @@
 from __future__ import annotations
+from functools import partial
 import locale
 import os
 from pathlib import Path
@@ -198,12 +199,12 @@ def _swap(path: Path, before: Optional[bytes], after: bytes, mode: Optional[int]
     target = path.resolve()  # a symlinked config stays a symlink
     temp = target.with_name(f".{target.name}.{uuid.uuid4().hex}.tmp")
 
-    def create(name: str, flags: int) -> int:
+    opener = None
+    if mode is not None:
         # Never readable by more people than the config itself, which can hold secrets.
-        return os.open(name, flags, 0o666 if mode is None else mode)
-
+        opener = partial(os.open, mode=mode)
     try:
-        with open(temp, "wb", opener=create) as f:
+        with open(temp, "wb", opener=opener) as f:
             f.write(after)
             f.flush()
             os.fsync(f.fileno())
