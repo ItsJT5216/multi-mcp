@@ -1,11 +1,13 @@
 """servers.yaml is edited in place: only the text of the changed value moves."""
+import asyncio
 import stat
+import time
 from unittest.mock import AsyncMock, patch
 
 from mcp import types
 import pytest
 
-from src.multimcp import yaml_config
+from src.multimcp import multi_mcp, yaml_config
 from src.multimcp.cli import cmd_refresh
 from src.multimcp.multi_mcp import MultiMCP
 from src.multimcp.yaml_config import ConfigError, ServerConfig, ToolEntry, load_config, update_config
@@ -73,6 +75,8 @@ def toggle(server, name, enabled):
     pytest.param("---\n", {"a": {"b": 1}}, "---\na:\n  b: 1\n", id="empty document"),
     pytest.param("--- {}\n", {"a": 1}, "---\na: 1\n", id="empty braces document"),
     pytest.param("--- # c\n...\n", {"a": 1}, "--- # c\na: 1\n...\n", id="empty document with an end marker"),
+    pytest.param("? a\n: 1\n", {"b": Replace(2)}, "? a\n: 1\nb: 2\n", id="explicit key"),
+    pytest.param("m: &x\n  a: 1\n", {"m": {"b": Replace(2)}}, "m: &x\n  a: 1\n  b: 2\n", id="anchored mapping"),
     pytest.param("# only a comment", {"a": 1}, "# only a comment\na: 1", id="comments only"),
 ])
 def test_edit_changes_only_the_target(before, changes, after):
@@ -182,6 +186,7 @@ async def test_refresh_never_forgets_a_disabled_tool(tmp_path):
 @pytest.mark.parametrize("content", [
     pytest.param(b"servers:\n  - ][", id="invalid YAML"),
     pytest.param(b"servers: {a: {idle_timeout_minutes: 5m}}\n", id="invalid value"),
+    pytest.param(b"servers: {a: {tools: {t: {enabled: }}}}\n", id="blank enabled"),
     pytest.param("servers: {}\n".encode("utf-16"), id="undecodable"),
 ])
 @pytest.mark.asyncio
@@ -236,6 +241,27 @@ async def test_toggle_made_during_discovery_survives(tmp_path):
     config = load_config(path)
     assert config.servers["github"].tools["delete_repo"].enabled is False
     assert "t" in config.servers["new"].tools
+
+
+@pytest.mark.asyncio
+async def test_toggles_are_saved_in_the_order_they_took_effect(tmp_path, monkeypatch):
+    path = tmp_path / "servers.yaml"
+    path.write_text(HAND_WRITTEN)
+    monkeypatch.setattr(multi_mcp, "YAML_CONFIG_PATH", path)
+    server = MultiMCP(transport="stdio")
+    delays = iter([0.2, 0])  # the first save is the slow one
+
+    def slow_first(*args):
+        time.sleep(next(delays))
+        return update_config(*args)
+
+    monkeypatch.setattr(multi_mcp, "update_config", slow_first)
+    await asyncio.gather(
+        server._toggle_tool(AsyncMock(), "github", "search", False),
+        server._toggle_tool(AsyncMock(), "github", "search", True),
+    )
+
+    assert load_config(path).servers["github"].tools["search"].enabled is True
 
 
 def test_edit_is_redone_when_the_file_changes_underneath(tmp_path):

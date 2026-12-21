@@ -27,7 +27,7 @@ class _ConfigModel(BaseModel):
         return data
 
 
-class ToolEntry(_ConfigModel):
+class ToolEntry(BaseModel):
     enabled: bool = True
     stale: bool = False
     description: str = ""

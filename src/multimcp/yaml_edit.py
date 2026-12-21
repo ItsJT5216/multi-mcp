@@ -120,6 +120,7 @@ def _read_node(event: Any, events: Iterator[Any]) -> _Node:
         # past any comments, so use the end of its last child instead.
         node.end = end.index if node.in_braces or not children else children[-1].end
         node.kind = "map" if isinstance(event, yaml.MappingStartEvent) else "seq"
+        node.column = event.end_mark.column  # its first entry, also after an anchor or `? `
         if node.kind == "map":
             node.items = list(zip(children[::2], children[1::2]))
     return node
@@ -183,7 +184,7 @@ class _Splices:
         if missing and in_flow:
             self._splice(node.items[-1][1].end, ", " + self._inline_items(missing))
         elif missing:
-            self.insert_lines(self._next_line(node.end), missing, node.items[0][0].column)
+            self.insert_lines(self._next_line(node.end), missing, node.column)
 
     def insert_lines(self, position: int, changes: dict[str, Any], indent: int) -> None:
         """Insert *changes* as whole lines at *position*, the start of a line."""

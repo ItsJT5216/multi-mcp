@@ -56,6 +56,7 @@ class MultiMCP:
         # done callbacks fire between event loop iterations — no concurrent mutation.
         self._bg_tasks: set[asyncio.Task] = set()
         self._yaml_config: Optional[MultiMCPConfig] = None
+        self._toggle_lock = asyncio.Lock()
 
     def _track_task(self, coro, name: str) -> asyncio.Task:
         task = asyncio.create_task(coro, name=name)
@@ -535,6 +536,30 @@ class MultiMCP:
         await asyncio.gather(
             *(_connect_one(name) for name in list(yaml_config.servers.keys()))
         )
+
+    async def _toggle_tool(
+        self, proxy: MCPProxyServer, server_name: str, tool_name: str, enabled: bool
+    ) -> dict:
+        """Toggle a tool in the running proxy and save the choice to the YAML."""
+        def set_enabled(cfg: MultiMCPConfig) -> None:
+            srv = cfg.servers.get(server_name)
+            if srv and tool_name in srv.tools:
+                srv.tools[tool_name].enabled = enabled
+
+        # Held across both steps, so toggles are saved in the order they took effect.
+        async with self._toggle_lock:
+            # Give proxy a reference to the YAML config for schema reconstruction
+            proxy._yaml_config_ref = getattr(self, "_yaml_config_cache", None)
+            result = await proxy.toggle_tool(server_name, tool_name, enabled)
+
+            # Persist to YAML (best-effort — runtime state already updated)
+            try:
+                await asyncio.to_thread(update_config, YAML_CONFIG_PATH, set_enabled)
+            except Exception as yaml_err:
+                self.logger.warning(
+                    f"⚠️ Could not persist tool toggle to YAML: {yaml_err}"
+                )
+        return result
 
     async def run(self):
         """Entry point to run the MultiMCP server: loads config, initializes clients, starts server."""
@@ -1179,24 +1204,9 @@ class MultiMCP:
                     )
 
                 try:
-                    # Give proxy a reference to the YAML config for schema reconstruction
-                    proxy._yaml_config_ref = getattr(self, "_yaml_config_cache", None)
-                    result = await proxy.toggle_tool(server_name, tool_name, enabled)
-
-                    # Persist to YAML (best-effort — runtime state already updated)
-                    try:
-                        def set_enabled(cfg: MultiMCPConfig) -> None:
-                            srv = cfg.servers.get(server_name)
-                            if srv and tool_name in srv.tools:
-                                srv.tools[tool_name].enabled = enabled
-
-                        await asyncio.to_thread(update_config, YAML_CONFIG_PATH, set_enabled)
-                    except Exception as yaml_err:
-                        self.logger.warning(
-                            f"⚠️ Could not persist tool toggle to YAML: {yaml_err}"
-                        )
-
-                    return JSONResponse(result)
+                    return JSONResponse(
+                        await self._toggle_tool(proxy, server_name, tool_name, enabled)
+                    )
                 except Exception as e:
                     self.logger.error(f"❌ Failed to toggle tool '{tool_name}': {e}")
                     return JSONResponse(
