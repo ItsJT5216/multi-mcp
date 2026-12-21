@@ -15,8 +15,8 @@ jobs:
       contains(fromJSON('["itstanner5216","ItsJT5216"]'), github.event.comment.user.login)
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
+      id-token: write
       checks: write
     steps:
       - uses: actions/checkout@v5
@@ -50,6 +50,5 @@ jobs:
       - uses: Factory-AI/droid-action@main
         with:
           factory_api_key: ${{ secrets.FACTORY_API_KEY }}
-          github_token: ${{ secrets.GITHUB_TOKEN }}
           review_model: 'custom:pr-review'
           automatic_security_review: 'false'
