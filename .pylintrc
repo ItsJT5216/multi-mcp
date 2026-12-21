@@ -1,0 +1,40 @@
+# Pylint policy for multi-mcp.
+#
+# The project is a production-grade async MCP proxy with a large existing
+# test suite. This policy keeps actionable correctness checks enabled (errors,
+# undefined names/attributes, unused imports/variables, exception chaining,
+# missing timeouts, encoding bugs, etc.) and turns off categories that are
+# stylistic, advisory complexity metrics, or intentional patterns in this
+# codebase.
+
+[MAIN]
+# Resolve package imports relative to the repository root when linting a subset.
+source-roots=.
+# Optional third-party integrations used by the llama-stack example; they are
+# intentionally not part of the project's runtime/test dependency set.
+ignored-modules=llama_stack,llama_stack_client
+
+[MESSAGES CONTROL]
+disable=
+    # Documentation and formatting conventions.
+    C0103, C0114, C0115, C0116, C0206, C0301, C0302, C0304, C0305, C0321,
+    C0410, C0411, C0412, C0413, C0415, C1803, C2801,
+    # Advisory design/complexity metrics (large proxy/retrieval modules are
+    # intentional; refactors are tracked separately, not enforced by lint).
+    R0402, R0801, R0902, R0903, R0911, R0912, R0913, R0914, R0915, R0916,
+    R0917, R1702, R1705, R1724, R1732, R1735,
+    # Intentional/intentional-by-design patterns:
+    # - W0201: pytest classes and lazy initialization set attributes in setup.
+    # - W0212: tests and sibling modules inspect internal state.
+    # - W0311: manual runtime_check script uses compact block indentation.
+    # - W0603: module-level logger/registry singletons are deliberate.
+    # - W0613: callback/protocol signatures require unused arguments.
+    # - W0621: pytest fixtures intentionally shadow names.
+    # - W0718: backend failures are isolated with broad exception handling.
+    # - W1203/W1309: logging/f-string formatting preferences, not defects.
+    W0201, W0212, W0311, W0603, W0613, W0621, W0718, W1203, W1309
+
+[TYPECHECK]
+# Pydantic v2 Field() descriptors are replaced at runtime; pylint sees the
+# descriptor class instead of the parsed dict on model instances.
+ignored-classes=pydantic.fields.FieldInfo

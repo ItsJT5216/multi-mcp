@@ -1,5 +1,5 @@
 import sys
-from typing import Literal
+from typing import Any, Literal
 from loguru import logger
 
 # Global namespace for all loggers
@@ -9,7 +9,7 @@ BASE_LOGGER_NAMESPACE = "multi_mcp"
 _configured = False
 
 
-def get_logger(name: str) -> "logger":
+def get_logger(name: str) -> Any:
     """
     Returns a loguru logger bound with the given module name.
 

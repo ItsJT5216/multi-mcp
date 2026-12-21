@@ -9,7 +9,7 @@ from src.multimcp.retrieval.models import RetrievalContext
 class TestToolRetrieverABC:
     def test_cannot_instantiate_abc(self):
         with pytest.raises(TypeError):
-            ToolRetriever()
+            ToolRetriever()  # pylint: disable=abstract-class-instantiated
 
     @pytest.mark.asyncio
     async def test_passthrough_returns_all_candidates(self):
@@ -50,7 +50,7 @@ class TestToolRetrieverABC:
 class TestRetrievalLoggerABC:
     def test_cannot_instantiate_abc(self):
         with pytest.raises(TypeError):
-            RetrievalLogger()
+            RetrievalLogger()  # pylint: disable=abstract-class-instantiated
 
     @pytest.mark.asyncio
     async def test_null_logger_log_retrieval_noop(self):

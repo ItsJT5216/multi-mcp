@@ -66,7 +66,7 @@ def test_save_config_raises_on_write_error(tmp_path):
     path = tmp_path / "config.yaml"
 
     original_open = builtins.open
-    def _raise_on_write(file, mode="r", *args, **kwargs):
+    def _raise_on_write(file, mode="r", *args, **kwargs):  # pylint: disable=keyword-arg-before-vararg
         if "w" in str(mode):
             raise OSError("disk full")
         return original_open(file, mode, *args, **kwargs)
@@ -88,3 +88,25 @@ def test_save_config_logs_and_raises_on_mkdir_error(tmp_path):
     with patch("pathlib.Path.mkdir", side_effect=OSError("permission denied")):
         with pytest.raises(OSError, match="permission denied"):
             save_config(config, path)
+
+
+def test_load_config_reads_legacy_locale_encoded_file(tmp_path, monkeypatch):
+    """A config written in the locale encoding before UTF-8 was enforced still loads."""
+    monkeypatch.setattr("locale.getpreferredencoding", lambda do_setlocale=True: "cp1252")
+    yaml_text = (
+        "servers:\n"
+        "  cafe:\n"
+        "    command: cafe-server\n"
+        "    tools:\n"
+        "      order:\n"
+        "        enabled: false\n"
+        "        description: Order a café au lait\n"
+    )
+    cfg_path = tmp_path / "servers.yaml"
+    cfg_path.write_bytes(yaml_text.encode("cp1252"))
+
+    cfg = load_config(cfg_path)
+
+    tool = cfg.servers["cafe"].tools["order"]
+    assert tool.enabled is False
+    assert tool.description == "Order a café au lait"

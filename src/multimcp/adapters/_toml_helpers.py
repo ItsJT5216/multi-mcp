@@ -46,7 +46,7 @@ def write_toml(path: Path, data: Dict) -> None:
     """
     try:
         import tomli_w
-    except ImportError:
-        raise ImportError("TOML writing requires 'tomli_w' (`pip install tomli_w`)")
+    except ImportError as exc:
+        raise ImportError("TOML writing requires 'tomli_w' (`pip install tomli_w`)") from exc
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(tomli_w.dumps(data).encode("utf-8"))

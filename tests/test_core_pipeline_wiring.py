@@ -93,7 +93,7 @@ class TestRoutingDispatchByModelName:
         # Verify that mcp_proxy uses ROUTING_TOOL_NAME in dispatch
         import ast
         import pathlib
-        src = pathlib.Path("src/multimcp/mcp_proxy.py").read_text()
+        src = pathlib.Path("src/multimcp/mcp_proxy.py").read_text(encoding="utf-8")
         tree = ast.parse(src)
         # Check that ROUTING_TOOL_KEY is NOT used as dispatch comparator
         found_name_dispatch = False

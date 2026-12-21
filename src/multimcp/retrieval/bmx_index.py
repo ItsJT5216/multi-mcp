@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 # retrieval/bmx.py
 """
 BMX (BM𝒳) — Entropy-Weighted Lexical Search Index for Hybrid Retrieval.
@@ -83,6 +81,8 @@ USAGE
 Drop-in replacement for BM25Index — identical public API.
 """
 
+from __future__ import annotations
+
 import logging
 import math
 import re
@@ -138,6 +138,8 @@ class BMXIndex:
     _posting_list_tfs: dict[str, dict[str, float]] = field(default_factory=dict)  # term -> {chunk_id: tf}
     _inverted_index: dict[str, set[str]] = field(default_factory=dict)  # term -> set of chunk_ids
     _dirty_terms: set[str] = field(default_factory=set)  # terms needing entropy recomputation
+    _field_indexes: dict[str, "BMXIndex"] = field(default_factory=dict, init=False)
+    _field_weights: dict[str, float] = field(default_factory=dict, init=False)
 
     def __post_init__(self):
         """Initialize mutable default fields."""

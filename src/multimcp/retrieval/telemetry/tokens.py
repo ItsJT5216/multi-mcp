@@ -162,7 +162,7 @@ def _apply_family_cap(tokens: dict[str, float]) -> dict[str, float]:
             break
         cap = current_total * MAX_FAMILY_CONTRIBUTION
         changed = False
-        for family_key, family_tokens in families.items():
+        for family_tokens in families.values():
             family_sum = sum(result[tok] for tok, _ in family_tokens if tok in result)
             if family_sum > cap:
                 scale = cap / family_sum
