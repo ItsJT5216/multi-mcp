@@ -1,8 +1,8 @@
 from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from src.multimcp.yaml_config import load_config
-from src.multimcp.cache_manager import merge_discovered_tools, cleanup_stale_tools
+from src.multimcp.yaml_config import MultiMCPConfig, load_config, update_config
+from src.multimcp.cache_manager import merge_discovered_tools
 from src.utils.logger import get_logger
 
 logger = get_logger("multi_mcp.cli")
@@ -25,7 +25,7 @@ def cmd_list(
     disabled_only: bool = False,
 ) -> str:
     config = load_config(yaml_path)
-    if not config.servers:
+    if config is None or not config.servers:
         return "No servers configured. Run: multi-mcp start (first run will discover servers)"
 
     lines = []
@@ -56,7 +56,7 @@ def cmd_list(
 
 def cmd_status(yaml_path: Path = DEFAULT_YAML) -> str:
     config = load_config(yaml_path)
-    if not config.servers:
+    if config is None or not config.servers:
         return "No servers configured."
 
     lines = ["Multi-MCP Status", "=" * 40]
@@ -81,37 +81,37 @@ async def cmd_refresh(
     yaml_path: Path = DEFAULT_YAML,
 ) -> str:
     from src.multimcp.mcp_client import MCPClientManager
-    from src.multimcp.yaml_config import save_config
 
     config = load_config(yaml_path)
-    if not config.servers:
+    if config is None or not config.servers:
         return "No servers configured."
 
     manager = MCPClientManager()
     if server_filter:
         if server_filter not in config.servers:
             return f"Unknown server: {server_filter}"
-        from src.multimcp.yaml_config import MultiMCPConfig
         partial = MultiMCPConfig(servers={server_filter: config.servers[server_filter]})
     else:
         partial = config
 
     discovered = await manager.discover_all(partial)
 
-    for name, tools in discovered.items():
-        merge_discovered_tools(config, name, tools)
-        cleaned = cleanup_stale_tools(config, name)
-        if cleaned:
-            logger.info(f"🧹 Cleaned up {cleaned} stale+disabled tools from '{name}'")
+    def merge(current: MultiMCPConfig) -> None:
+        for name, tools in discovered.items():
+            merge_discovered_tools(current, name, tools)
 
-    zero_tool_servers = [name for name, tools in discovered.items() if not tools]
+    update_config(yaml_path, merge)
 
-    save_config(config, yaml_path)
-    total_tools = sum(len(t) for t in discovered.values())
+    reached = {name: tools for name, tools in discovered.items() if tools is not None}
+    unreachable = [name for name, tools in discovered.items() if tools is None]
+    zero_tool_servers = [name for name, tools in reached.items() if not tools]
+    total_tools = sum(len(tools) for tools in reached.values())
     warning = ""
     if zero_tool_servers:
-        warning = f"\n⚠️  0 tools discovered for: {', '.join(zero_tool_servers)} — check server config"
-    return f"✅ Refreshed {len(discovered)} server(s), {total_tools} tools discovered. Saved to {yaml_path}{warning}"
+        warning += f"\n⚠️  0 tools discovered for: {', '.join(zero_tool_servers)} — check server config"
+    if unreachable:
+        warning += f"\n⚠️  Could not reach: {', '.join(unreachable)} — their tools were left as they were"
+    return f"✅ Refreshed {len(reached)} server(s), {total_tools} tools discovered. Saved to {yaml_path}{warning}"
 
 
 # ---------------------------------------------------------------------------
@@ -139,7 +139,7 @@ def cmd_install(
     # every write_config call creates a .bak before overwriting.
     yaml_path = Path(yaml_path).expanduser().resolve()
     yaml_config = load_config(yaml_path)
-    _raw_backup_dir = yaml_config.backup_dir
+    _raw_backup_dir = yaml_config.backup_dir if yaml_config else None
     if _raw_backup_dir and _raw_backup_dir.strip():
         candidate = Path(_raw_backup_dir).expanduser()
         if not candidate.is_absolute():

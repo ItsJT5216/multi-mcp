@@ -1,7 +1,7 @@
 import pytest
 from mcp import types
 from src.multimcp.yaml_config import MultiMCPConfig, ServerConfig, ToolEntry
-from src.multimcp.cache_manager import merge_discovered_tools, get_enabled_tools, cleanup_stale_tools
+from src.multimcp.cache_manager import merge_discovered_tools, get_enabled_tools
 
 def _make_tool(name: str, description: str = "", input_schema: dict | None = None) -> types.Tool:
     schema = input_schema if input_schema is not None else {"type": "object", "properties": {}}
@@ -60,21 +60,12 @@ def test_get_enabled_tools_filters_disabled_and_stale():
     assert enabled == {"good"}
 
 
-def test_cleanup_removes_stale_and_disabled():
-    config = MultiMCPConfig(servers={
-        "github": ServerConfig(tools={
-            "old_tool": ToolEntry(enabled=False, stale=True),    # should be removed
-            "active": ToolEntry(enabled=True, stale=False),      # keep
-            "stale_but_on": ToolEntry(enabled=True, stale=True), # keep (user wants it)
-            "off_not_stale": ToolEntry(enabled=False, stale=False), # keep (user disabled)
-        })
-    })
-    removed = cleanup_stale_tools(config, "github")
-    assert removed == 1
-    assert "old_tool" not in config.servers["github"].tools
-    assert "active" in config.servers["github"].tools
-    assert "stale_but_on" in config.servers["github"].tools
-    assert "off_not_stale" in config.servers["github"].tools
+def test_unreachable_server_keeps_its_tools():
+    tools = {"on": ToolEntry(enabled=True), "off": ToolEntry(enabled=False)}
+    config = MultiMCPConfig(servers={"github": ServerConfig(tools=tools)})
+    before = config.model_copy(deep=True)
+    merge_discovered_tools(config, "github", None)
+    assert config == before
 
 
 # ---------------------------------------------------------------------------
@@ -126,7 +117,7 @@ def test_merge_input_schema_none_when_tool_has_no_schema():
 
 def test_tool_entry_input_schema_roundtrips_yaml(tmp_path):
     """ToolEntry.input_schema must survive YAML save/load roundtrip."""
-    from src.multimcp.yaml_config import MultiMCPConfig, ServerConfig, ToolEntry, save_config, load_config
+    from src.multimcp.yaml_config import MultiMCPConfig, ServerConfig, ToolEntry, update_config, load_config
     from pathlib import Path
 
     schema = {
@@ -144,7 +135,7 @@ def test_tool_entry_input_schema_roundtrips_yaml(tmp_path):
         })
     })
     path = tmp_path / "servers.yaml"
-    save_config(config, path)
+    update_config(path, lambda c: c.servers.update(config.servers))
     reloaded = load_config(path)
 
     tool_entry = reloaded.servers["weather"].tools["get_weather"]

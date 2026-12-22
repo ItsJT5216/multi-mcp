@@ -32,7 +32,7 @@ from src.multimcp.yaml_config import (
     MultiMCPConfig,
     ServerConfig,
     load_config,
-    save_config,
+    update_config,
 )
 
 DELAY = 0.25  # per-server simulated connect/init latency
@@ -385,7 +385,7 @@ def test_server_config_timeout_field_validation():
 
 
 def test_server_config_timeout_yaml_roundtrip(tmp_path):
-    """tool_call_timeout_seconds survives save_config/load_config."""
+    """tool_call_timeout_seconds survives update_config/load_config."""
     path = tmp_path / "servers.yaml"
     config = MultiMCPConfig(
         servers={
@@ -393,7 +393,7 @@ def test_server_config_timeout_yaml_roundtrip(tmp_path):
             "other": ServerConfig(command="echo"),
         }
     )
-    save_config(config, path)
+    update_config(path, lambda c: c.servers.update(config.servers))
     loaded = load_config(path)
     assert loaded.servers["svc"].tool_call_timeout_seconds == 45.0
     assert loaded.servers["other"].tool_call_timeout_seconds is None

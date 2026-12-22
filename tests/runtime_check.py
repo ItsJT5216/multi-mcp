@@ -233,7 +233,7 @@ async def run_all() -> int:
     discovered = await mgr2.discover_all(config)
     elapsed = time.monotonic() - t0
 
-    check("slow server returns [] (not hang)",  discovered.get("slow") == [],
+    check("slow server returns None (not hang)",  "slow" in discovered and discovered["slow"] is None,
           f"got: {discovered.get('slow')}")
     check("discovery completes in <10s",        elapsed < 10,
           f"took {elapsed:.1f}s")
@@ -894,7 +894,7 @@ if __name__ == "__main__":
     header("PHASE 12: Schema round-trip (discover → YAML save → reload → proxy)")
 
     from src.multimcp.cache_manager import merge_discovered_tools
-    from src.multimcp.yaml_config import save_config, load_config
+    from src.multimcp.yaml_config import update_config, load_config
 
     with tempfile.TemporaryDirectory() as tmpdir12:
         yaml_path12 = Path(tmpdir12) / "servers.yaml"
@@ -911,7 +911,7 @@ if __name__ == "__main__":
 
         rt_config = MultiMCPConfig(servers={"calc": ServerConfig(command="python3", args=[calc_path])})
         merge_discovered_tools(rt_config, "calc", tools12)
-        save_config(rt_config, yaml_path12)
+        update_config(yaml_path12, lambda c: c.servers.update(rt_config.servers))
 
         # Step 2: reload from YAML (simulates server restart)
         reloaded = load_config(yaml_path12)
@@ -941,7 +941,7 @@ if __name__ == "__main__":
     header("PHASE 13: Real production tool calls (actual installed backends)")
 
     from src.multimcp.yaml_config import load_config as load_real_cfg
-    real_cfg = load_real_cfg(Path.home() / ".config/multi-mcp/servers.yaml")
+    real_cfg = load_real_cfg(Path.home() / ".config/multi-mcp/servers.yaml") or MultiMCPConfig()
 
     async def _test_server(server_name: str, tool_name: str, arguments: dict,
                            result_validator, description: str) -> None:

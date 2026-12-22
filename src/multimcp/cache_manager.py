@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import List, Set
+from typing import List, Optional, Set
 from mcp import types
 from src.multimcp.yaml_config import MultiMCPConfig, ToolEntry
 
@@ -7,7 +7,7 @@ from src.multimcp.yaml_config import MultiMCPConfig, ToolEntry
 def merge_discovered_tools(
     config: MultiMCPConfig,
     server_name: str,
-    discovered: List[types.Tool],
+    discovered: Optional[List[types.Tool]],
 ) -> MultiMCPConfig:
     """Merge newly discovered tools into existing config.
 
@@ -15,9 +15,10 @@ def merge_discovered_tools(
     - New tool: add with enabled=True
     - Existing tool: preserve enabled, update description, clear stale
     - Tool gone from server: mark stale=True, preserve enabled
+    - discovered is None (server couldn't be reached): leave its tools alone
     """
     server = config.servers.get(server_name)
-    if server is None:
+    if server is None or discovered is None:
         return config
     discovered_names = {t.name for t in discovered}
 
@@ -45,20 +46,6 @@ def merge_discovered_tools(
             )
 
     return config
-
-
-def cleanup_stale_tools(config: MultiMCPConfig, server_name: str) -> int:
-    """Remove tools that are both stale and disabled. Returns count removed."""
-    server = config.servers.get(server_name)
-    if not server:
-        return 0
-    to_remove = [
-        name for name, entry in server.tools.items()
-        if entry.stale and not entry.enabled
-    ]
-    for name in to_remove:
-        del server.tools[name]
-    return len(to_remove)
 
 
 def get_enabled_tools(config: MultiMCPConfig, server_name: str) -> Set[str]:

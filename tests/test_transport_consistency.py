@@ -244,8 +244,8 @@ class TestExplicitTransportType:
         mock_sse.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_streamablehttp_type_returns_empty_on_failure(self):
-        """type='streamablehttp' failure returns empty list (no SSE fallback)."""
+    async def test_streamablehttp_type_returns_none_on_failure(self):
+        """type='streamablehttp' failure returns None (no SSE fallback)."""
         manager = MCPClientManager()
         server_config = ServerConfig(command="node", type="streamablehttp")
 
@@ -256,11 +256,11 @@ class TestExplicitTransportType:
 
         # No SSE fallback for explicit streamablehttp type
         mock_sse.assert_not_called()
-        assert result == []
+        assert result is None
 
     @pytest.mark.asyncio
-    async def test_sse_type_returns_empty_on_failure(self):
-        """type='sse' failure returns empty list (no streamable fallback)."""
+    async def test_sse_type_returns_none_on_failure(self):
+        """type='sse' failure returns None (no streamable fallback)."""
         manager = MCPClientManager()
         server_config = ServerConfig(command="node", type="sse")
 
@@ -270,7 +270,7 @@ class TestExplicitTransportType:
             result = await manager._discover_http("srv", "http://example.com", server_config)
 
         mock_sh.assert_not_called()
-        assert result == []
+        assert result is None
 
 
 # ---------------------------------------------------------------------------

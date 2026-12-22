@@ -2,7 +2,7 @@ import pytest
 import tempfile
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
-from src.multimcp.yaml_config import MultiMCPConfig, ServerConfig, ToolEntry, save_config
+from src.multimcp.yaml_config import MultiMCPConfig, ServerConfig, ToolEntry, update_config
 from src.multimcp.mcp_client import MCPClientManager
 
 
@@ -23,7 +23,7 @@ async def test_bootstrap_applies_tool_filters_from_yaml(tmp_path):
             }
         )
     })
-    save_config(config, yaml_path)
+    update_config(yaml_path, lambda c: c.servers.update(config.servers))
 
     server = MultiMCP(transport="stdio", config="./examples/config/mcp.json")
 
@@ -49,7 +49,7 @@ async def test_bootstrap_sets_always_on_and_idle_timeout(tmp_path):
         "github": ServerConfig(command="/fake/run-github.sh", always_on=True, idle_timeout_minutes=10),
         "exa": ServerConfig(url="https://mcp.exa.ai", always_on=False, idle_timeout_minutes=3),
     })
-    save_config(config, yaml_path)
+    update_config(yaml_path, lambda c: c.servers.update(config.servers))
 
     server = MultiMCP(transport="stdio", config="./examples/config/mcp.json")
     server.client_manager.discover_all = AsyncMock(return_value={})

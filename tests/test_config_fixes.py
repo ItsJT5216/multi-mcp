@@ -2,29 +2,28 @@
 
 import pytest
 from pathlib import Path
-from src.multimcp.yaml_config import load_config
+from src.multimcp.yaml_config import ConfigError, load_config
 
 
-def test_load_config_file_not_found_returns_empty(tmp_path):
-    """Missing file should return empty config without error."""
-    config = load_config(tmp_path / "nonexistent.yaml")
-    assert config.servers == {}
+def test_load_config_file_not_found_returns_none(tmp_path):
+    """Missing file should return None without error."""
+    assert load_config(tmp_path / "nonexistent.yaml") is None
 
 
-def test_load_config_invalid_yaml_logs_error(tmp_path, caplog):
-    """Malformed YAML should log error and return empty config."""
+def test_load_config_invalid_yaml_raises(tmp_path):
+    """Malformed YAML must not look like an empty config."""
     bad_yaml = tmp_path / "bad.yaml"
     bad_yaml.write_text("servers:\n  - ][invalid yaml")
-    config = load_config(bad_yaml)
-    assert config.servers == {}
+    with pytest.raises(ConfigError, match="bad.yaml"):
+        load_config(bad_yaml)
 
 
-def test_load_config_invalid_schema_returns_empty(tmp_path):
-    """Valid YAML but invalid schema should return empty config."""
+def test_load_config_invalid_schema_raises(tmp_path):
+    """Valid YAML but invalid schema must not look like an empty config."""
     bad_schema = tmp_path / "bad_schema.yaml"
     bad_schema.write_text("servers:\n  test:\n    command: 123\n    type: invalid_type")
-    config = load_config(bad_schema)
-    assert config.servers == {}
+    with pytest.raises(ConfigError, match="bad_schema.yaml"):
+        load_config(bad_schema)
 
 
 def test_load_config_valid_yaml_works(tmp_path):

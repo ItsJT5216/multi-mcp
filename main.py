@@ -1,8 +1,10 @@
 import asyncio
 import anyio
 import argparse
+import sys
 from src.multimcp.multi_mcp import MultiMCP
 from src.multimcp.cli import cmd_list, cmd_status, cmd_refresh
+from src.multimcp.yaml_config import ConfigError
 
 
 def parse_args():
@@ -42,7 +44,7 @@ def parse_args():
     return parser.parse_args()
 
 
-if __name__ == "__main__":
+def main():
     args = parse_args()
 
     if args.command == "start":
@@ -68,3 +70,10 @@ if __name__ == "__main__":
 
     elif args.command == "list":
         print(cmd_list(server_filter=args.server, disabled_only=args.disabled))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except ConfigError as e:
+        sys.exit(f"❌ {e}")
