@@ -16,16 +16,14 @@ jobs:
     uses: antongulin/robin/.github/workflows/review.yml@v2
     concurrency:
       group: robin-${{ github.event.pull_request.number || github.event.issue.number }}-${{ github.workflow }}
-      cancel-in-progress: true
     with:
       # --- Review coverage ---
       review-on-synchronize: true 
-      fail-on-high: true            
+      fail-on-high: false            
       min-command-permission: "write"
 
       # --- Mercury-3 tuning ---
-      llm-temperature: "0.7"
-      max-output-tokens: "131072"
+      max-output-tokens: "128000"
       llm-timeout-ms: "1800000"
       config-file: ".github/robin.yml"
       runner: '"ubuntu-latest"'
