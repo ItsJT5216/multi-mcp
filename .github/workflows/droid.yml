@@ -30,22 +30,58 @@ jobs:
           p=generic-chat-completion-api; [ "$n" = 3 ] && p=openai
           echo "Reviewer: PR-Review-Agent-$n ($p)"
           mkdir -p ~/.factory/hooks
-          # One-time wrap-up nudge: silent for 25 minutes from here, then one
-          # note to each Droid session on its next tool call, then silent again.
+          # Two phase-aware wrap-up warnings, each sent at most once per Droid session
+          # on its next tool call: at 30 minutes from here, then a more urgent one at
+          # 40, leaving the validator pass and the post step time to finish before the
+          # action's GitHub App token expires (about 60 minutes). The text names what
+          # the session's phase must deliver (candidates pass, validator pass, or Task
+          # subagent). A session that starts after 30 minutes gets only the second one.
           hook="$HOME/.factory/hooks/wrap-up-nudge.sh"
           cat > "$hook" <<'EOF'
           #!/bin/sh
           input=$(cat)
-          [ $(( $(date +%s) - $1 )) -ge 1500 ] || exit 0
-          id=$(printf '%s' "$input" | jq -r '.session_id // empty' | tr -cd 'A-Za-z0-9_-')
-          [ -n "$id" ] && mkdir "${0%/*}/nudged-$id" 2>/dev/null || exit 0
-          jq -n --arg m "This GitHub run has approximately 5 minutes left. Finish what you're working on, note what is still left unreviewed, and post your review." \
-            '{hookSpecificOutput:{hookEventName:"PostToolUse",additionalContext:$m}}'
+          j() { printf '%s' "$input" | jq -r "$1 // empty"; }
+          id=$(j .session_id | tr -cd 'A-Za-z0-9_-'); [ -n "$id" ] || exit 0
+          d=${0%/*}; now=$(date +%s); t=$((now - $1))
+          p=${RUNNER_TEMP:+$RUNNER_TEMP/droid-prompts}
+          C=$p/review_candidates.json; V=$p/review_validated.json
+          prev=$(j .previous_session_id | tr -cd 'A-Za-z0-9_-')
+          if [ ! -e "$d/role-$id" ] && [ -n "$prev" ] && [ -e "$d/role-$prev" ]; then
+            cp "$d/role-$prev" "$d/role-$id"
+            for w in w1 w2; do [ -e "$d/$w-$prev" ] && mkdir "$d/$w-$id" 2>/dev/null; done
+          fi
+          if [ ! -e "$d/role-$id" ]; then
+            role=other
+            if [ -n "$p" ] && [ -f "$p/droid-prompt.txt" ]; then
+              if grep -qF 'This is Phase 2 (validator)' "$p/droid-prompt.txt"; then role=validator
+              elif grep -qF 'Pass 1: Candidate Generation' "$p/droid-prompt.txt"; then role=candidates; fi
+            fi
+            if [ -n "$(j .calling_session_id)" ]; then role=sub
+            else ln -s "$id" "$d/main-$role" 2>/dev/null; [ "$(readlink "$d/main-$role")" = "$id" ] || role=sub; fi
+            echo "$role $now" > "$d/role-$id"
+          fi
+          [ "$(j .hook_event_name)" = PostToolUse ] && [ "$t" -ge 1800 ] || exit 0
+          read -r role start < "$d/role-$id"
+          if [ "$t" -ge 2400 ]; then mkdir "$d/w2-$id" 2>/dev/null || exit 0; mkdir "$d/w1-$id" 2>/dev/null; n=2
+          elif [ $((start - $1)) -lt 1800 ]; then mkdir "$d/w1-$id" 2>/dev/null || exit 0; n=1
+          else exit 0; fi
+          case $role$n in
+          candidates1) m="Your investigation time budget has ended. Finalize the candidate-generation phase using the evidence you have already collected. Produce its required output file, $C, in the schema your instructions give, include any remaining unreviewed scope in reviewSummary.body, and conclude your session. The workflow will handle the validation phase and publication." ;;
+          candidates2) m="The investigation window has ended. Prioritize completing the required deliverable for the candidate-generation phase, $C, using the evidence you have already gathered. Resolve any remaining decisions from existing evidence rather than opening new lines of investigation. Preserve the quality and accuracy of your findings, and explicitly identify any areas that remain unreviewed or uncertain in reviewSummary.body. Write $C and conclude your session: if that file is missing or invalid, no review is posted at all. Follow the existing review process and publication responsibilities: validation and posting happen in later workflow steps, not in this phase." ;;
+          validator1) m="Your investigation time budget has ended. Finalize the validation phase using the evidence you have already collected. Produce its required output file, $V, with one result for every candidate in $C, include any remaining unreviewed scope in reviewSummary.body, and conclude your session. A later workflow step publishes the approved findings." ;;
+          validator2) m="The investigation window has ended. Prioritize completing the required deliverable for the validation phase, $V, using the evidence already gathered: the candidates in $C, the diff, and what you have read so far. Resolve any remaining decisions from existing evidence rather than opening new lines of investigation. Preserve the quality and accuracy of your findings: approve only candidates your evidence supports, reject the rest with a reason, and explicitly identify any areas that remain unreviewed or uncertain in reviewSummary.body. Write $V with one result for every candidate and conclude your session. Follow the existing review process and publication responsibilities: a later workflow step posts the approved findings, so do not post anything yourself." ;;
+          sub1) m="Your investigation time budget has ended. Finish the check you were given using the evidence you have already collected, return your findings to the session that launched you, include any remaining unreviewed scope, and conclude. That session produces the review output; the workflow handles later phases and publication." ;;
+          sub2) m="The investigation window has ended. Return your findings to the session that launched you now, using the evidence you have already gathered. Resolve any remaining decisions from existing evidence rather than opening new lines of investigation. Preserve the quality and accuracy of your findings, and explicitly identify any areas that remain unreviewed or uncertain. Conclude your session; the session that launched you produces the review output, and the workflow handles publication." ;;
+          other1) m="Your investigation time budget has ended. Finalize the current review phase using the evidence you have already collected. Produce the required output artifact, include any remaining unreviewed scope in your summary, and conclude your session. The workflow will handle subsequent review phases and publication." ;;
+          *) m="The investigation window has ended. Prioritize completing the required deliverable for your current review phase using the evidence you have already gathered. Resolve any remaining decisions from existing evidence rather than opening new lines of investigation. Preserve the quality and accuracy of your findings, and explicitly identify any areas that remain unreviewed or uncertain. Complete the output required by your current phase and conclude your session. Follow the existing review process and publication responsibilities." ;;
+          esac
+          jq -n --arg m "$m" '{hookSpecificOutput:{hookEventName:"PostToolUse",additionalContext:$m}}'
           EOF
           chmod +x "$hook"
           jq -n --arg n "$n" --arg p "$p" --arg k "$KEY" --arg h "$hook $(date +%s)" \
             '{customModels:[{id:"custom:pr-review",displayName:"PR Review",model:("PR-Review-Agent-"+$n),provider:$p,baseUrl:"https://zenith-mcp.duckdns.org/v1",apiKey:$k}],
-              hooks:{PostToolUse:[{hooks:[{type:"command",command:$h,timeout:10}]}]}}' \
+              hooks:{PostToolUse:[{hooks:[{type:"command",command:$h,timeout:10}]}],
+                     SessionStart:[{hooks:[{type:"command",command:$h,timeout:10}]}]}}' \
             > ~/.factory/settings.json
       - uses: Factory-AI/droid-action@main
         with:
